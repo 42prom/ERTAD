@@ -5,6 +5,7 @@ COPY backend/package.json backend/package.json
 COPY admin/package.json admin/package.json
 RUN npm ci --workspace @ertad/admin --include-workspace-root --ignore-scripts
 COPY admin admin
+COPY backend/src/modules/security/networkIdentity.ts backend/src/modules/security/networkIdentity.ts
 RUN npm run build --workspace @ertad/admin
 
 FROM nginxinc/nginx-unprivileged:stable-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
