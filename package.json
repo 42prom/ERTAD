@@ -139,8 +139,8 @@
     "test:account-security:browser": "tsx scripts/test-security-mail.ts --account-security --browser-only"
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "^3.1144.0",
-    "@playwright/test": "^1.63.0"
+    "@aws-sdk/client-s3": "^3.1146.0",
+    "@playwright/test": "^1.65.1"
   },
   "overrides": {
     "fast-xml-parser": "4.3.8",
@@ -148,6 +148,7 @@
     "jsonpath": "1.3.0",
     "yargs-parser": "21.1.1",
     "bfj": "9.1.3",
-    "underscore": "1.13.8"
+    "underscore": "1.13.8",
+    "cross-spawn": "7.1.2"
   }
 }

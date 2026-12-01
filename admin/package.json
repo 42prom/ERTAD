@@ -17,9 +17,9 @@
     "clsx": "2.1.1",
     "date-fns": "4.4.0",
     "lucide-react": "0.563.0",
-    "react": "19.2.8",
-    "react-dom": "19.2.8",
-    "react-router-dom": "7.18.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router-dom": "7.18.7",
     "recharts": "3.10.1"
   },
   "devDependencies": {
@@ -28,7 +28,7 @@
     "@testing-library/react": "16.3.3",
     "@testing-library/user-event": "14.6.6",
     "@types/node": "^24.0.0",
-    "@types/react": "19.2.18",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.2.5",
     "@typescript-eslint/eslint-plugin": "8.69.0",
     "@typescript-eslint/parser": "8.69.0",
