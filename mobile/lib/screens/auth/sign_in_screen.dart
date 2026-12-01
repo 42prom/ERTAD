@@ -64,7 +64,9 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
         final auth = await account.authentication;
         idToken = auth.idToken;
         if (idToken == null || idToken.isEmpty) {
-          throw Exception('Google ID token unavailable — check OAuth Client ID.');
+          throw Exception(
+            'Google ID token unavailable — check OAuth Client ID.',
+          );
         }
       } else if (!kReleaseMode) {
         idToken = 'dev-google-sub:${DateTime.now().millisecondsSinceEpoch}';
@@ -75,13 +77,15 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       }
       await notifier.refreshWorkspace();
       if (!mounted) return;
-      ref.read(ertadFeedbackProvider.notifier).showSuccess(
-        shellTr(
-          context,
-          'signin_google_success',
-          fallback: 'Signed in with Google',
-        ),
-      );
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showSuccess(
+            shellTr(
+              context,
+              'signin_google_success',
+              fallback: 'Signed in with Google',
+            ),
+          );
       if (GoRouter.maybeOf(context) != null) {
         context.go('/home');
       } else {

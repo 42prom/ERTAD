@@ -34,4 +34,3 @@ final tabScrollRegistryProvider = Provider<TabScrollRegistry>((ref) {
   ref.onDispose(registry.dispose);
   return registry;
 });
-

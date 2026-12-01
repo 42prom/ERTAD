@@ -123,8 +123,9 @@ class PollCard extends StatelessWidget {
                             context,
                             DateTime.parse(poll.endAt!).toLocal(),
                           ),
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(color: p.muted),
+                          style: Theme.of(
+                            context,
+                          ).textTheme.labelSmall?.copyWith(color: p.muted),
                         ),
                     ],
                   ),
@@ -169,9 +170,9 @@ class PollCard extends StatelessWidget {
                     context,
                     DateTime.parse(poll.endAt!).toLocal(),
                   ),
-                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: p.muted,
-                  ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.labelSmall?.copyWith(color: p.muted),
                 ),
               ],
             ],
@@ -179,9 +180,9 @@ class PollCard extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             poll.title,
-            style: Theme.of(context).textTheme.titleLarge?.copyWith(
-              height: 1.25,
-            ),
+            style: Theme.of(
+              context,
+            ).textTheme.titleLarge?.copyWith(height: 1.25),
           ),
           if (poll.referendumQuestion != null ||
               poll.electionQuestion != null) ...[

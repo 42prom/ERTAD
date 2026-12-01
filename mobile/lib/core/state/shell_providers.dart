@@ -194,11 +194,13 @@ class ShellSessionState {
         if (g.unitId == activeGroupUnitId) return g;
       }
     }
-    return orgGroups.firstWhere((g) => g.isPrimary, orElse: () => orgGroups.first);
+    return orgGroups.firstWhere(
+      (g) => g.isPrimary,
+      orElse: () => orgGroups.first,
+    );
   }
 
-  String get activeContextLabel =>
-      activeGroup?.unitName ?? activeOrg.unitName;
+  String get activeContextLabel => activeGroup?.unitName ?? activeOrg.unitName;
 
   ShellSessionState copyWith({
     List<OrgContextSummary>? organizations,
@@ -405,8 +407,9 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       }
 
       final desired = targetPersona ?? state.devPersona;
-      final wireKind =
-          desired == DevPersona.groupManager ? 'group_manager' : 'member';
+      final wireKind = desired == DevPersona.groupManager
+          ? 'group_manager'
+          : 'member';
       final chosen = fetched.personas.firstWhere(
         (p) => p.roleKind == wireKind,
         orElse: () => fetched.personas.first,
@@ -454,7 +457,9 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       final unitsOrgs = (boot['units'] as List? ?? const []);
       final parsedGroups = (boot['groups'] as List? ?? const [])
           .whereType<Map>()
-          .map((m) => GroupContextSummary.fromJson(Map<String, dynamic>.from(m)))
+          .map(
+            (m) => GroupContextSummary.fromJson(Map<String, dynamic>.from(m)),
+          )
           .where((g) => g.organizationId.isNotEmpty && g.unitId.isNotEmpty)
           .toList(growable: false);
       final sourceOrgs = unitsOrgs.isNotEmpty
@@ -465,18 +470,21 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
           ? decOrgs
           : chOrgs;
 
-      final List<OrgContextSummary> parsedOrgs = sourceOrgs.map((raw) {
-        final m = Map<String, dynamic>.from(raw as Map);
-        final explicitUnit = m['unitName']?.toString().trim();
-        return OrgContextSummary(
-          id: m['id']?.toString() ?? '',
-          name: m['name']?.toString() ?? 'ERTAD',
-          unitName: (explicitUnit != null && explicitUnit.isNotEmpty)
-              ? explicitUnit
-              : '',
-          roleLabel: state.isGroupManager ? 'Group Manager' : 'Member',
-        );
-      }).where((o) => o.id.isNotEmpty).toList();
+      final List<OrgContextSummary> parsedOrgs = sourceOrgs
+          .map((raw) {
+            final m = Map<String, dynamic>.from(raw as Map);
+            final explicitUnit = m['unitName']?.toString().trim();
+            return OrgContextSummary(
+              id: m['id']?.toString() ?? '',
+              name: m['name']?.toString() ?? 'ERTAD',
+              unitName: (explicitUnit != null && explicitUnit.isNotEmpty)
+                  ? explicitUnit
+                  : '',
+              roleLabel: state.isGroupManager ? 'Group Manager' : 'Member',
+            );
+          })
+          .where((o) => o.id.isNotEmpty)
+          .toList();
 
       final orgId = parsedOrgs.isNotEmpty
           ? (parsedOrgs.any((o) => o.id == state.activeOrgId)
@@ -513,8 +521,12 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       }
       if (runGeneration != _contextGeneration) return;
 
-      final summary = Map<String, dynamic>.from(boot['summary'] as Map? ?? const {});
-      final inbox = Map<String, dynamic>.from(boot['inbox'] as Map? ?? const {});
+      final summary = Map<String, dynamic>.from(
+        boot['summary'] as Map? ?? const {},
+      );
+      final inbox = Map<String, dynamic>.from(
+        boot['inbox'] as Map? ?? const {},
+      );
       final urgent = (summary['urgent'] as List? ?? const [])
           .map((e) => Map<String, dynamic>.from(e as Map))
           .toList();
@@ -693,25 +705,39 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       final actedEventIds = <String>{
         for (final ev in events)
           if (ev['myRsvp'] is Map &&
-              const {'going', 'checked_in'}
-                  .contains((ev['myRsvp'] as Map)['status']?.toString()))
+              const {
+                'going',
+                'checked_in',
+              }.contains((ev['myRsvp'] as Map)['status']?.toString()))
             ev['id']?.toString() ?? '',
       };
       final actedWorkIds = <String>{
         for (final w in [...workItems, ...myWork])
-          if (const {'applied', 'reserved', 'submitted', 'verified'}
-              .contains(w['myStatus']?.toString()))
+          if (const {
+            'applied',
+            'reserved',
+            'submitted',
+            'verified',
+          }.contains(w['myStatus']?.toString()))
             w['id']?.toString() ?? '',
       };
       final filteredUrgent = hasLiveDomainSnapshot
-          ? urgent.where((item) {
-              final kind = (item['kind']?.toString() ?? '').toLowerCase();
-              final id = item['id']?.toString() ?? '';
-              if (kind == 'decision' && votedPollIds.contains(id)) return false;
-              if (kind == 'event' && actedEventIds.contains(id)) return false;
-              if (kind == 'work' && actedWorkIds.contains(id)) return false;
-              return true;
-            }).toList(growable: false)
+          ? urgent
+                .where((item) {
+                  final kind = (item['kind']?.toString() ?? '').toLowerCase();
+                  final id = item['id']?.toString() ?? '';
+                  if (kind == 'decision' && votedPollIds.contains(id)) {
+                    return false;
+                  }
+                  if (kind == 'event' && actedEventIds.contains(id)) {
+                    return false;
+                  }
+                  if (kind == 'work' && actedWorkIds.contains(id)) {
+                    return false;
+                  }
+                  return true;
+                })
+                .toList(growable: false)
           : urgent;
 
       final int derivedOpenDecisions = hasLiveDomainSnapshot
@@ -847,7 +873,10 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
     return res;
   }
 
-  Future<void> _persistOfflineSnapshot(String orgId, String? groupUnitId) async {
+  Future<void> _persistOfflineSnapshot(
+    String orgId,
+    String? groupUnitId,
+  ) async {
     if (orgId.isEmpty || orgId.startsWith('org-')) return;
     try {
       final prefs = await SharedPreferences.getInstance();
@@ -891,6 +920,7 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
         if (v is! List) return const [];
         return v.whereType<Map>().map(Map<String, dynamic>.from).toList();
       }
+
       state = state.copyWith(
         liveWorkItems: readList('work'),
         myWorkItems: readList('myWork'),

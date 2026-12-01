@@ -107,9 +107,8 @@ class _ProfileCreationScreenState extends State<ProfileCreationScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (ctx) => RegionSelectionSheet(
-        selectedCode: _selectedRegion?.code,
-      ),
+      builder: (ctx) =>
+          RegionSelectionSheet(selectedCode: _selectedRegion?.code),
     );
 
     if (result != null && mounted) {

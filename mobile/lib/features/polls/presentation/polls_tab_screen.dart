@@ -46,18 +46,17 @@ class _PollsTabScreenState extends ConsumerState<PollsTabScreen> {
   Future<void> _createPoll() async {
     final orgId = ref.read(shellSessionProvider).activeOrgId;
     if (orgId.startsWith('org-') || orgId.isEmpty) return;
-    final created = await showCreatePollSheet(
-      context,
-      organizationId: orgId,
-    );
+    final created = await showCreatePollSheet(context, organizationId: orgId);
     if (created != null && mounted) {
-      ref.read(ertadFeedbackProvider.notifier).showSuccess(
-        shellTr(
-          context,
-          'mgr_poll_created_ok',
-          fallback: 'Poll created and published',
-        ),
-      );
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showSuccess(
+            shellTr(
+              context,
+              'mgr_poll_created_ok',
+              fallback: 'Poll created and published',
+            ),
+          );
       await _load();
     }
   }
@@ -88,13 +87,15 @@ class _PollsTabScreenState extends ConsumerState<PollsTabScreen> {
         }
       });
       if (updated.isOffline) {
-        ref.read(ertadFeedbackProvider.notifier).showWarning(
-          shellTr(
-            context,
-            'session_check_unavailable',
-            fallback: 'Connection unavailable. Pull down to retry syncing.',
-          ),
-        );
+        ref
+            .read(ertadFeedbackProvider.notifier)
+            .showWarning(
+              shellTr(
+                context,
+                'session_check_unavailable',
+                fallback: 'Connection unavailable. Pull down to retry syncing.',
+              ),
+            );
       }
       return;
     }
@@ -121,11 +122,13 @@ class _PollsTabScreenState extends ConsumerState<PollsTabScreen> {
           fallback: 'Failed to load polls',
         );
       });
-      ref.read(ertadFeedbackProvider.notifier).showError(
-        err,
-        retryLabel: shellTr(context, 'retry', fallback: 'Retry'),
-        onRetry: _load,
-      );
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showError(
+            err,
+            retryLabel: shellTr(context, 'retry', fallback: 'Retry'),
+            onRetry: _load,
+          );
     }
   }
 
@@ -200,12 +203,12 @@ class _PollsTabScreenState extends ConsumerState<PollsTabScreen> {
 
     final List<Poll> source =
         (widget.pollsLoader == null && session.isLiveConnected)
-            ? switch (_filterIndex) {
-                1 => submittedActive,
-                2 => historyEnded,
-                _ => session.livePolls,
-              }
-            : _legacyPolls;
+        ? switch (_filterIndex) {
+            1 => submittedActive,
+            2 => historyEnded,
+            _ => session.livePolls,
+          }
+        : _legacyPolls;
     final visible = _filterIndex == 2 && session.isLiveConnected
         ? source
               .where(
@@ -238,11 +241,7 @@ class _PollsTabScreenState extends ConsumerState<PollsTabScreen> {
               onPressed: _createPoll,
               icon: const Icon(Icons.add_chart_rounded, size: 18),
               label: Text(
-                shellTr(
-                  context,
-                  'mgr_create_poll_btn',
-                  fallback: 'New poll',
-                ),
+                shellTr(context, 'mgr_create_poll_btn', fallback: 'New poll'),
               ),
             ),
           ),

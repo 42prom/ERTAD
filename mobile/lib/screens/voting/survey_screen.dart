@@ -122,11 +122,7 @@ class _SurveyScreenState extends State<SurveyScreen> {
           'stepup_body',
           fallback: 'Confirm your session to submit this survey?',
         ),
-        confirmLabel: shellTr(
-          context,
-          'stepup_confirm',
-          fallback: 'Confirm',
-        ),
+        confirmLabel: shellTr(context, 'stepup_confirm', fallback: 'Confirm'),
         run: (key) {
           usedKey = key;
           return api.voteDecision(

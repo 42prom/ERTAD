@@ -110,9 +110,11 @@ class _CreatePollSheetState extends ConsumerState<_CreatePollSheet> {
               .toList(growable: false);
 
     if (_kind == 'poll' && options.toSet().length < 2) {
-      ref.read(ertadFeedbackProvider.notifier).showWarning(
-        shellTr(context, 'mgr_options_label', fallback: 'Options'),
-      );
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showWarning(
+            shellTr(context, 'mgr_options_label', fallback: 'Options'),
+          );
       return;
     }
 
@@ -216,11 +218,7 @@ class _CreatePollSheetState extends ConsumerState<_CreatePollSheet> {
                       children: [
                         ChoiceChip(
                           label: Text(
-                            shellTr(
-                              context,
-                              'mgr_kind_poll',
-                              fallback: 'Poll',
-                            ),
+                            shellTr(context, 'mgr_kind_poll', fallback: 'Poll'),
                           ),
                           selected: _kind == 'poll',
                           onSelected: (_) => setState(() => _kind = 'poll'),

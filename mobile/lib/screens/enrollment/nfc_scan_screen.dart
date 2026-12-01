@@ -327,8 +327,10 @@ class _NfcScanScreenState extends State<NfcScanScreen> {
         final country = effectiveNationality.toUpperCase().startsWith('GE')
             ? 'GE'
             : (effectiveNationality.isNotEmpty
-                ? effectiveNationality.substring(0, effectiveNationality.length >= 2 ? 2 : 1).toUpperCase()
-                : 'GE');
+                  ? effectiveNationality
+                        .substring(0, effectiveNationality.length >= 2 ? 2 : 1)
+                        .toUpperCase()
+                  : 'GE');
         if (!mounted) return;
         Navigator.of(context).push(
           MaterialPageRoute(
@@ -350,7 +352,8 @@ class _NfcScanScreenState extends State<NfcScanScreen> {
               m4DocumentNumber: effectiveDocNum,
               m4PersonalNumber: effectivePn,
               m4LegalName:
-                  '${chipMrz?.firstName ?? ''} ${chipMrz?.lastName ?? ''}'.trim(),
+                  '${chipMrz?.firstName ?? ''} ${chipMrz?.lastName ?? ''}'
+                      .trim(),
               m4DateOfBirth: effectiveDob.toIso8601String().split('T')[0],
             ),
           ),

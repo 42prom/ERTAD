@@ -35,24 +35,27 @@ class HomeTabScreen extends ConsumerWidget {
         await ref.read(shellSessionProvider.notifier).refreshWorkspace();
         if (!context.mounted) return;
         if (ref.read(shellSessionProvider).isOffline) {
-          ref.read(ertadFeedbackProvider.notifier).showWarning(
-            shellTr(
-              context,
-              'session_check_unavailable',
-              fallback: 'Connection unavailable. Pull down to retry syncing.',
-            ),
-            actionLabel: shellTr(context, 'retry', fallback: 'Retry'),
-            onAction: () {
-              final notifier = ref.read(shellSessionProvider.notifier);
-              if (!kReleaseMode &&
-                  !ref.read(shellSessionProvider).isLiveConnected &&
-                  AppConfig.devWorkspace) {
-                notifier.connectDevSession();
-              } else {
-                notifier.refreshWorkspace();
-              }
-            },
-          );
+          ref
+              .read(ertadFeedbackProvider.notifier)
+              .showWarning(
+                shellTr(
+                  context,
+                  'session_check_unavailable',
+                  fallback:
+                      'Connection unavailable. Pull down to retry syncing.',
+                ),
+                actionLabel: shellTr(context, 'retry', fallback: 'Retry'),
+                onAction: () {
+                  final notifier = ref.read(shellSessionProvider.notifier);
+                  if (!kReleaseMode &&
+                      !ref.read(shellSessionProvider).isLiveConnected &&
+                      AppConfig.devWorkspace) {
+                    notifier.connectDevSession();
+                  } else {
+                    notifier.refreshWorkspace();
+                  }
+                },
+              );
         }
       },
       children: [
@@ -97,17 +100,21 @@ class HomeTabScreen extends ConsumerWidget {
                   .syncOfflineQueue();
               if (!context.mounted) return;
               if (res.flushed > 0) {
-                ref.read(ertadFeedbackProvider.notifier).showSuccess(
-                  '${shellTr(context, 'offline_queue_synced_ok', fallback: 'Synced queued actions')}: ${res.flushed}',
-                );
+                ref
+                    .read(ertadFeedbackProvider.notifier)
+                    .showSuccess(
+                      '${shellTr(context, 'offline_queue_synced_ok', fallback: 'Synced queued actions')}: ${res.flushed}',
+                    );
               } else if (res.remaining > 0) {
-                ref.read(ertadFeedbackProvider.notifier).showWarning(
-                  shellTr(
-                    context,
-                    'offline_queue_still_offline',
-                    fallback: 'Still offline — queued actions preserved.',
-                  ),
-                );
+                ref
+                    .read(ertadFeedbackProvider.notifier)
+                    .showWarning(
+                      shellTr(
+                        context,
+                        'offline_queue_still_offline',
+                        fallback: 'Still offline — queued actions preserved.',
+                      ),
+                    );
               }
             },
           ),
@@ -135,8 +142,7 @@ class HomeTabScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 12),
-        ] else if (session.isLiveConnected &&
-            session.m4NeedsSelfieReauth) ...[
+        ] else if (session.isLiveConnected && session.m4NeedsSelfieReauth) ...[
           ErtadStateBanner(
             icon: Icons.face_retouching_natural_rounded,
             tone: ErtadTone.warning,
@@ -187,11 +193,7 @@ class HomeTabScreen extends ConsumerWidget {
                 child: ErtadMetricTile(
                   label: shellTr(context, 'nav_tasks', fallback: 'Tasks'),
                   value: '$openWorkAndEvents',
-                  sublabel: shellTr(
-                    context,
-                    'open_label',
-                    fallback: 'open',
-                  ),
+                  sublabel: shellTr(context, 'open_label', fallback: 'open'),
                   icon: Icons.task_alt_rounded,
                   subIcon: Icons.arrow_forward_rounded,
                   tone: ErtadTone.success,
@@ -222,8 +224,8 @@ class HomeTabScreen extends ConsumerWidget {
                 child: Text(
                   '${session.contributionBalance} ${shellTr(context, 'status_points_unit', fallback: 'pts')}',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w700,
-                      ),
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
               ),
               Icon(Icons.chevron_right_rounded, color: p.muted, size: 20),

@@ -360,7 +360,11 @@ class _InboxSheetState extends ConsumerState<InboxSheet> {
 
     final categoryItems = <ErtadCategoryItem>[
       ErtadCategoryItem(
-        label: shellTr(context, 'inbox_filter_action', fallback: 'Needs action'),
+        label: shellTr(
+          context,
+          'inbox_filter_action',
+          fallback: 'Needs action',
+        ),
         badgeCount: actionCount,
       ),
       ErtadCategoryItem(
@@ -373,9 +377,10 @@ class _InboxSheetState extends ConsumerState<InboxSheet> {
     ];
 
     final visible = switch (_filterIndex) {
-      0 => allItems
-          .where((e) => (e['action']?.toString() ?? '').isNotEmpty)
-          .toList(growable: false),
+      0 =>
+        allItems
+            .where((e) => (e['action']?.toString() ?? '').isNotEmpty)
+            .toList(growable: false),
       1 => allItems.where((e) => e['unread'] == true).toList(growable: false),
       _ => allItems,
     };

@@ -71,15 +71,16 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
         organizationId: widget.organizationId,
         workId: _workId,
       );
-      final hasAssignments = (detail['assignments'] as List?)?.isNotEmpty == true;
+      final hasAssignments =
+          (detail['assignments'] as List?)?.isNotEmpty == true;
       final canAccessChat = hasAssignments || detail['canManage'] == true;
       final channelInfo = canAccessChat
           ? await api
-              .fetchWorkChannel(
-                organizationId: widget.organizationId,
-                workId: _workId,
-              )
-              .catchError((_) => const <String, dynamic>{})
+                .fetchWorkChannel(
+                  organizationId: widget.organizationId,
+                  workId: _workId,
+                )
+                .catchError((_) => const <String, dynamic>{})
           : const <String, dynamic>{};
       if (!mounted) return;
       setState(() {
@@ -102,7 +103,11 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
     return null;
   }
 
-  Future<void> _runWorkAction(String op, String successKey, String fallback) async {
+  Future<void> _runWorkAction(
+    String op,
+    String successKey,
+    String fallback,
+  ) async {
     if (_mutating) return;
     setState(() => _mutating = true);
     final api = ref.read(mobileApiClientProvider);
@@ -120,11 +125,7 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
           'stepup_body',
           fallback: 'Confirm your session to submit this action?',
         ),
-        confirmLabel: shellTr(
-          context,
-          'stepup_confirm',
-          fallback: 'Confirm',
-        ),
+        confirmLabel: shellTr(context, 'stepup_confirm', fallback: 'Confirm'),
         run: (key) => api.mutateWork(
           op: op,
           organizationId: widget.organizationId,
@@ -137,9 +138,9 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
       if (!mounted) return;
       _noteController.clear();
       setState(() => _mutating = false);
-      ref.read(ertadFeedbackProvider.notifier).showSuccess(
-        shellTr(context, successKey, fallback: fallback),
-      );
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showSuccess(shellTr(context, successKey, fallback: fallback));
       await _loadDetail();
       if (!mounted) return;
       ref.read(shellSessionProvider.notifier).refreshWorkspace();
@@ -176,11 +177,7 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
           'stepup_body',
           fallback: 'Confirm your session to submit this action?',
         ),
-        confirmLabel: shellTr(
-          context,
-          'stepup_confirm',
-          fallback: 'Confirm',
-        ),
+        confirmLabel: shellTr(context, 'stepup_confirm', fallback: 'Confirm'),
         run: (key) => api.mutateWorkMember(
           op: op,
           organizationId: widget.organizationId,
@@ -194,9 +191,9 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
       if (!mounted) return;
       _noteController.clear();
       setState(() => _mutating = false);
-      ref.read(ertadFeedbackProvider.notifier).showSuccess(
-        shellTr(context, successKey, fallback: fallback),
-      );
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showSuccess(shellTr(context, successKey, fallback: fallback));
       await _loadDetail();
       if (!mounted) return;
       ref.read(shellSessionProvider.notifier).refreshWorkspace();
@@ -232,11 +229,7 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
 
   String _assignmentLabel(BuildContext context, String? status) {
     return switch (status) {
-      'applied' => shellTr(
-        context,
-        'task_status_applied',
-        fallback: 'Applied',
-      ),
+      'applied' => shellTr(context, 'task_status_applied', fallback: 'Applied'),
       'reserved' => shellTr(
         context,
         'task_status_reserved',
@@ -321,202 +314,217 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
                           ),
                           children: [
                             ErtadSurfaceCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              children: [
-                                ErtadStatusPill(
-                                  icon: Icons.flag_outlined,
-                                  label: shellTr(
-                                    context,
-                                    'prio_${priority.toLowerCase()}',
-                                    fallback: priority,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      ErtadStatusPill(
+                                        icon: Icons.flag_outlined,
+                                        label: shellTr(
+                                          context,
+                                          'prio_${priority.toLowerCase()}',
+                                          fallback: priority,
+                                        ),
+                                        tone: priority == 'urgent'
+                                            ? ErtadTone.danger
+                                            : priority == 'high'
+                                            ? ErtadTone.warning
+                                            : ErtadTone.secondary,
+                                      ),
+                                      if (assignStatus != null)
+                                        ErtadStatusPill(
+                                          icon:
+                                              Icons.person_pin_circle_outlined,
+                                          label: _assignmentLabel(
+                                            context,
+                                            assignStatus,
+                                          ),
+                                          tone: assignStatus == 'verified'
+                                              ? ErtadTone.success
+                                              : ErtadTone.primary,
+                                        ),
+                                      if (deadlineDay.isNotEmpty)
+                                        ErtadStatusPill(
+                                          icon: Icons.schedule_rounded,
+                                          label: deadlineDay,
+                                          tone: ErtadTone.neutral,
+                                        ),
+                                    ],
                                   ),
-                                  tone: priority == 'urgent'
-                                      ? ErtadTone.danger
-                                      : priority == 'high'
-                                      ? ErtadTone.warning
-                                      : ErtadTone.secondary,
-                                ),
-                                if (assignStatus != null)
-                                  ErtadStatusPill(
-                                    icon: Icons.person_pin_circle_outlined,
-                                    label: _assignmentLabel(
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    title,
+                                    style: Theme.of(
                                       context,
-                                      assignStatus,
+                                    ).textTheme.titleLarge,
+                                  ),
+                                  if (roleLabel.isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      roleLabel,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(color: p.primary),
                                     ),
-                                    tone: assignStatus == 'verified'
-                                        ? ErtadTone.success
-                                        : ErtadTone.primary,
-                                  ),
-                                if (deadlineDay.isNotEmpty)
-                                  ErtadStatusPill(
-                                    icon: Icons.schedule_rounded,
-                                    label: deadlineDay,
-                                    tone: ErtadTone.neutral,
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              title,
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
-                            if (roleLabel.isNotEmpty) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                roleLabel,
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(color: p.primary),
+                                  ],
+                                  if (description.isNotEmpty) ...[
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      description,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.bodyMedium,
+                                    ),
+                                  ],
+                                  if (offer is Map &&
+                                      offer['amount'] != null) ...[
+                                    const SizedBox(height: 12),
+                                    ErtadStatusPill(
+                                      icon: Icons.stars_rounded,
+                                      label:
+                                          '+${offer['amount']} ${shellTr(context, 'status_points_unit', fallback: 'pts')} · ${shellTr(context, 'task_reward_offer', fallback: 'Verified offer')}',
+                                      tone: ErtadTone.success,
+                                    ),
+                                  ],
+                                ],
                               ),
-                            ],
-                            if (description.isNotEmpty) ...[
-                              const SizedBox(height: 10),
-                              Text(
-                                description,
-                                style: Theme.of(context).textTheme.bodyMedium,
-                              ),
-                            ],
-                            if (offer is Map && offer['amount'] != null) ...[
+                            ),
+                            if (hasChannel) ...[
                               const SizedBox(height: 12),
-                              ErtadStatusPill(
-                                icon: Icons.stars_rounded,
-                                label:
-                                    '+${offer['amount']} ${shellTr(context, 'status_points_unit', fallback: 'pts')} · ${shellTr(context, 'task_reward_offer', fallback: 'Verified offer')}',
-                                tone: ErtadTone.success,
+                              SizedBox(
+                                width: double.infinity,
+                                child: OutlinedButton.icon(
+                                  onPressed: _openTaskChat,
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(48, 48),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(16),
+                                    ),
+                                  ),
+                                  icon: const Icon(Icons.forum_outlined),
+                                  label: Text(
+                                    shellTr(
+                                      context,
+                                      'task_open_chat',
+                                      fallback: 'Task conversation',
+                                    ),
+                                  ),
+                                ),
                               ),
+                            ],
+                            if (criteria.isNotEmpty) ...[
+                              const SizedBox(height: 16),
+                              ErtadSectionHeader(
+                                icon: Icons.checklist_rounded,
+                                title: shellTr(
+                                  context,
+                                  'task_checklist',
+                                  fallback: 'Checklist',
+                                ),
+                              ),
+                              const SizedBox(height: 8),
+                              ErtadSurfaceCard(
+                                child: Column(
+                                  children: criteria.map((raw) {
+                                    final c = raw is Map ? raw : const {};
+                                    final cStatus =
+                                        c['status']?.toString() ?? 'open';
+                                    return ListTile(
+                                      contentPadding: EdgeInsets.zero,
+                                      leading: Icon(
+                                        cStatus == 'verified'
+                                            ? Icons.check_circle_rounded
+                                            : Icons
+                                                  .radio_button_unchecked_rounded,
+                                        color: cStatus == 'verified'
+                                            ? p.success
+                                            : p.muted,
+                                      ),
+                                      title: Text(c['title']?.toString() ?? ''),
+                                      trailing: ErtadStatusPill(
+                                        label: cStatus == 'verified'
+                                            ? shellTr(
+                                                context,
+                                                'work_status_verified',
+                                                fallback: 'Verified',
+                                              )
+                                            : shellTr(
+                                                context,
+                                                'open_label',
+                                                fallback: 'open',
+                                              ),
+                                        tone: cStatus == 'verified'
+                                            ? ErtadTone.success
+                                            : ErtadTone.neutral,
+                                      ),
+                                    );
+                                  }).toList(),
+                                ),
+                              ),
+                            ],
+                            if (workStatus == 'open' &&
+                                assignStatus != 'verified' &&
+                                assignStatus != 'submitted') ...[
+                              const SizedBox(height: 16),
+                              ErtadSurfaceCard(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (assignStatus != 'applied' &&
+                                        assignStatus != 'reserved') ...[
+                                      TextField(
+                                        controller: _noteController,
+                                        minLines: 1,
+                                        maxLines: 3,
+                                        decoration: InputDecoration(
+                                          labelText:
+                                              assignStatus == 'in_progress'
+                                              ? shellTr(
+                                                  context,
+                                                  'task_note_submit_hint',
+                                                  fallback:
+                                                      'Completion note or link (optional)',
+                                                )
+                                              : shellTr(
+                                                  context,
+                                                  'task_note_apply_hint',
+                                                  fallback:
+                                                      'Application note (optional)',
+                                                ),
+                                          border: OutlineInputBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              14,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+                                    ],
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: _buildActionButton(
+                                        context,
+                                        assignStatus,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            if ((_work['canManage'] == true ||
+                                    ref
+                                        .watch(shellSessionProvider)
+                                        .isGroupManager) &&
+                                workStatus == 'open') ...[
+                              const SizedBox(height: 16),
+                              _buildManagerReviewSection(context),
                             ],
                           ],
                         ),
-                      ),
-                      if (hasChannel) ...[
-                        const SizedBox(height: 12),
-                        SizedBox(
-                          width: double.infinity,
-                          child: OutlinedButton.icon(
-                            onPressed: _openTaskChat,
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(48, 48),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                            ),
-                            icon: const Icon(Icons.forum_outlined),
-                            label: Text(
-                              shellTr(
-                                context,
-                                'task_open_chat',
-                                fallback: 'Task conversation',
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                      if (criteria.isNotEmpty) ...[
-                        const SizedBox(height: 16),
-                        ErtadSectionHeader(
-                          icon: Icons.checklist_rounded,
-                          title: shellTr(
-                            context,
-                            'task_checklist',
-                            fallback: 'Checklist',
-                          ),
-                        ),
-                        const SizedBox(height: 8),
-                        ErtadSurfaceCard(
-                          child: Column(
-                            children: criteria.map((raw) {
-                              final c = raw is Map ? raw : const {};
-                              final cStatus = c['status']?.toString() ?? 'open';
-                              return ListTile(
-                                contentPadding: EdgeInsets.zero,
-                                leading: Icon(
-                                  cStatus == 'verified'
-                                      ? Icons.check_circle_rounded
-                                      : Icons.radio_button_unchecked_rounded,
-                                  color: cStatus == 'verified'
-                                      ? p.success
-                                      : p.muted,
-                                ),
-                                title: Text(c['title']?.toString() ?? ''),
-                                trailing: ErtadStatusPill(
-                                  label: cStatus == 'verified'
-                                      ? shellTr(
-                                          context,
-                                          'work_status_verified',
-                                          fallback: 'Verified',
-                                        )
-                                      : shellTr(
-                                          context,
-                                          'open_label',
-                                          fallback: 'open',
-                                        ),
-                                  tone: cStatus == 'verified'
-                                      ? ErtadTone.success
-                                      : ErtadTone.neutral,
-                                ),
-                              );
-                            }).toList(),
-                          ),
-                        ),
-                      ],
-                      if (workStatus == 'open' &&
-                          assignStatus != 'verified' &&
-                          assignStatus != 'submitted') ...[
-                        const SizedBox(height: 16),
-                        ErtadSurfaceCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              if (assignStatus != 'applied' &&
-                                  assignStatus != 'reserved') ...[
-                                TextField(
-                                  controller: _noteController,
-                                  minLines: 1,
-                                  maxLines: 3,
-                                  decoration: InputDecoration(
-                                    labelText: assignStatus == 'in_progress'
-                                        ? shellTr(
-                                            context,
-                                            'task_note_submit_hint',
-                                            fallback:
-                                                'Completion note or link (optional)',
-                                          )
-                                        : shellTr(
-                                            context,
-                                            'task_note_apply_hint',
-                                            fallback:
-                                                'Application note (optional)',
-                                          ),
-                                    border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(14),
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(height: 12),
-                              ],
-                              SizedBox(
-                                width: double.infinity,
-                                child: _buildActionButton(
-                                  context,
-                                  assignStatus,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                      if ((_work['canManage'] == true ||
-                              ref.watch(shellSessionProvider).isGroupManager) &&
-                          workStatus == 'open') ...[
-                        const SizedBox(height: 16),
-                        _buildManagerReviewSection(context),
-                      ],
-                    ],
-                  ),
                 ),
               ],
             ),
@@ -530,13 +538,15 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
     final list = (_work['assignments'] as List? ?? const [])
         .whereType<Map>()
         .map(Map<String, dynamic>.from)
-        .where((a) => const {
-              'applied',
-              'reserved',
-              'assigned',
-              'in_progress',
-              'submitted',
-            }.contains(a['status']?.toString().toLowerCase()))
+        .where(
+          (a) => const {
+            'applied',
+            'reserved',
+            'assigned',
+            'in_progress',
+            'submitted',
+          }.contains(a['status']?.toString().toLowerCase()),
+        )
         .toList();
     if (list.isEmpty) return const SizedBox.shrink();
 
@@ -589,9 +599,7 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
               ),
         style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
         icon: const Icon(Icons.send_rounded),
-        label: Text(
-          shellTr(context, 'task_apply', fallback: 'Apply for task'),
-        ),
+        label: Text(shellTr(context, 'task_apply', fallback: 'Apply for task')),
       );
     }
     if (assignStatus == 'applied' || assignStatus == 'reserved') {
@@ -606,11 +614,7 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
         style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
         icon: const Icon(Icons.undo_rounded),
         label: Text(
-          shellTr(
-            context,
-            'task_withdraw',
-            fallback: 'Withdraw application',
-          ),
+          shellTr(context, 'task_withdraw', fallback: 'Withdraw application'),
         ),
       );
     }
@@ -618,11 +622,7 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
       return FilledButton.icon(
         onPressed: _mutating
             ? null
-            : () => _runWorkAction(
-                'start',
-                'task_started_ok',
-                'Work started',
-              ),
+            : () => _runWorkAction('start', 'task_started_ok', 'Work started'),
         style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
         icon: const Icon(Icons.play_arrow_rounded),
         label: Text(shellTr(context, 'task_start', fallback: 'Start work')),

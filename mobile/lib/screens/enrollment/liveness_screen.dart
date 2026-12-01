@@ -125,8 +125,8 @@ class _LivenessScreenState extends State<LivenessScreen>
       if (_cameraController != null &&
           _cameraController!.value.isStreamingImages) {
         if (_cameraController!.value.isStreamingImages) {
-        await _cameraController!.stopImageStream();
-      }
+          await _cameraController!.stopImageStream();
+        }
       }
     } catch (e) {
       debugPrint("Pause camera error: $e");
@@ -318,9 +318,9 @@ class _LivenessScreenState extends State<LivenessScreen>
         final pct = evaluated && rawScore is num
             ? ' (${(rawScore.toDouble() * 100).round()}%)'
             : '';
-        container.read(ertadFeedbackProvider.notifier).showSuccess(
-              'მოწყობილობა დადასტურდა 3-წამიანი სელფით$pct!',
-            );
+        container
+            .read(ertadFeedbackProvider.notifier)
+            .showSuccess('მოწყობილობა დადასტურდა 3-წამიანი სელფით$pct!');
         Navigator.of(
           context,
           rootNavigator: true,
@@ -342,10 +342,16 @@ class _LivenessScreenState extends State<LivenessScreen>
         counter: DateTime.now().millisecondsSinceEpoch ~/ 1000,
       );
       final templateDigest = sha256
-          .convert(utf8.encode('ertad-tpl-v1:$selfieBase64:${widget.docPortraitBase64}'))
+          .convert(
+            utf8.encode(
+              'ertad-tpl-v1:$selfieBase64:${widget.docPortraitBase64}',
+            ),
+          )
           .toString();
-      final fallbackName = '${widget.firstName ?? ''} ${widget.lastName ?? ''}'.trim();
-      final effectiveLegalName = (widget.m4LegalName?.trim().isNotEmpty ?? false)
+      final fallbackName = '${widget.firstName ?? ''} ${widget.lastName ?? ''}'
+          .trim();
+      final effectiveLegalName =
+          (widget.m4LegalName?.trim().isNotEmpty ?? false)
           ? widget.m4LegalName!.trim()
           : (fallbackName.isNotEmpty ? fallbackName : null);
       await api.completeBiometricVerification(
@@ -354,7 +360,8 @@ class _LivenessScreenState extends State<LivenessScreen>
         citizenshipCountry: (widget.m4CitizenshipCountry ?? 'GE').toUpperCase(),
         livenessScore: 0.96,
         faceMatchScore: 0.92,
-        personSubjectKey: widget.m4PersonSubjectKey ??
+        personSubjectKey:
+            widget.m4PersonSubjectKey ??
             'm4-subject-${DateTime.now().millisecondsSinceEpoch}',
         biometricTemplate: 'ertad-tpl-v1:$templateDigest',
         docPortraitBase64: widget.docPortraitBase64.isNotEmpty
@@ -368,10 +375,15 @@ class _LivenessScreenState extends State<LivenessScreen>
       );
       await container.read(shellSessionProvider.notifier).refreshWorkspace();
       if (!mounted) return;
-      container.read(ertadFeedbackProvider.notifier).showSuccess(
+      container
+          .read(ertadFeedbackProvider.notifier)
+          .showSuccess(
             'ბიომეტრიული ვერიფიკაცია დასრულდა — ყველა ფუნქცია გახსნილია!',
           );
-      Navigator.of(context, rootNavigator: true).popUntil((route) => route.isFirst);
+      Navigator.of(
+        context,
+        rootNavigator: true,
+      ).popUntil((route) => route.isFirst);
     } catch (err) {
       debugPrint('[M4 Biometric] Verification error: $err');
       if (!mounted) return;
@@ -582,8 +594,8 @@ class _LivenessScreenState extends State<LivenessScreen>
       if (_cameraController != null &&
           _cameraController!.value.isStreamingImages) {
         if (_cameraController!.value.isStreamingImages) {
-        await _cameraController!.stopImageStream();
-      }
+          await _cameraController!.stopImageStream();
+        }
       }
     } catch (e) {
       debugPrint("Error stopping stream: $e");

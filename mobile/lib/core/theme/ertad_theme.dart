@@ -366,4 +366,3 @@ extension ErtadThemeContext on BuildContext {
         : ErtadTheme.lightPalette;
   }
 }
-

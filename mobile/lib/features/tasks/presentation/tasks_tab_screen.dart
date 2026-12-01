@@ -33,20 +33,41 @@ class _TasksTabScreenState extends ConsumerState<TasksTabScreen> {
   String _localizedWorkStatus(BuildContext context, String raw) {
     return switch (raw.toLowerCase()) {
       'applied' => shellTr(context, 'work_status_applied', fallback: 'Applied'),
-      'reserved' =>
-        shellTr(context, 'work_status_reserved', fallback: 'Reserved'),
-      'assigned' =>
-        shellTr(context, 'work_status_assigned', fallback: 'Assigned'),
-      'in_progress' =>
-        shellTr(context, 'work_status_in_progress', fallback: 'In progress'),
-      'submitted' =>
-        shellTr(context, 'work_status_submitted', fallback: 'Submitted'),
-      'verified' =>
-        shellTr(context, 'work_status_verified', fallback: 'Verified'),
-      'withdrawn' =>
-        shellTr(context, 'work_status_withdrawn', fallback: 'Withdrawn'),
-      'rejected' =>
-        shellTr(context, 'work_status_rejected', fallback: 'Declined'),
+      'reserved' => shellTr(
+        context,
+        'work_status_reserved',
+        fallback: 'Reserved',
+      ),
+      'assigned' => shellTr(
+        context,
+        'work_status_assigned',
+        fallback: 'Assigned',
+      ),
+      'in_progress' => shellTr(
+        context,
+        'work_status_in_progress',
+        fallback: 'In progress',
+      ),
+      'submitted' => shellTr(
+        context,
+        'work_status_submitted',
+        fallback: 'Submitted',
+      ),
+      'verified' => shellTr(
+        context,
+        'work_status_verified',
+        fallback: 'Verified',
+      ),
+      'withdrawn' => shellTr(
+        context,
+        'work_status_withdrawn',
+        fallback: 'Withdrawn',
+      ),
+      'rejected' => shellTr(
+        context,
+        'work_status_rejected',
+        fallback: 'Declined',
+      ),
       _ => raw,
     };
   }
@@ -78,14 +99,13 @@ class _TasksTabScreenState extends ConsumerState<TasksTabScreen> {
   Future<void> _createTask() async {
     final orgId = ref.read(shellSessionProvider).activeOrgId;
     if (orgId.startsWith('org-') || orgId.isEmpty) return;
-    final created = await showCreateTaskSheet(
-      context,
-      organizationId: orgId,
-    );
+    final created = await showCreateTaskSheet(context, organizationId: orgId);
     if (created != null && mounted) {
-      ref.read(ertadFeedbackProvider.notifier).showSuccess(
-        shellTr(context, 'mgr_task_created_ok', fallback: 'Task created'),
-      );
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showSuccess(
+            shellTr(context, 'mgr_task_created_ok', fallback: 'Task created'),
+          );
       await ref.read(shellSessionProvider.notifier).refreshWorkspace();
     }
   }
@@ -108,11 +128,7 @@ class _TasksTabScreenState extends ConsumerState<TasksTabScreen> {
 
     final segmentItems = <ErtadCategoryItem>[
       ErtadCategoryItem(
-        label: shellTr(
-          context,
-          'tasks_tab_new',
-          fallback: 'New',
-        ),
+        label: shellTr(context, 'tasks_tab_new', fallback: 'New'),
       ),
       ErtadCategoryItem(
         label: shellTr(
@@ -123,11 +139,7 @@ class _TasksTabScreenState extends ConsumerState<TasksTabScreen> {
         badgeCount: session.myWorkItems.length,
       ),
       ErtadCategoryItem(
-        label: shellTr(
-          context,
-          'tasks_tab_completed',
-          fallback: 'Completed',
-        ),
+        label: shellTr(context, 'tasks_tab_completed', fallback: 'Completed'),
       ),
       if (session.isGroupManager)
         ErtadCategoryItem(
@@ -163,21 +175,27 @@ class _TasksTabScreenState extends ConsumerState<TasksTabScreen> {
       _ => const <Map<String, dynamic>>[],
     };
     final List<Map<String, dynamic>> rawEventList = switch (activeSegment) {
-      0 => session.liveEvents
-          .where((ev) => eventRsvpStatus(ev).isEmpty)
-          .toList(growable: false),
-      1 => session.liveEvents
-          .where((ev) => const {'going', 'waitlist'}.contains(eventRsvpStatus(ev)))
-          .toList(growable: false),
-      2 => session.liveEvents
-          .where((ev) => eventRsvpStatus(ev) == 'checked_in')
-          .toList(growable: false),
+      0 =>
+        session.liveEvents
+            .where((ev) => eventRsvpStatus(ev).isEmpty)
+            .toList(growable: false),
+      1 =>
+        session.liveEvents
+            .where(
+              (ev) => const {'going', 'waitlist'}.contains(eventRsvpStatus(ev)),
+            )
+            .toList(growable: false),
+      2 =>
+        session.liveEvents
+            .where((ev) => eventRsvpStatus(ev) == 'checked_in')
+            .toList(growable: false),
       _ => const <Map<String, dynamic>>[],
     };
 
     final workList = rawWorkList.where(matchesSearch).toList(growable: false);
-    final filteredEvents =
-        rawEventList.where(matchesSearch).toList(growable: false);
+    final filteredEvents = rawEventList
+        .where(matchesSearch)
+        .toList(growable: false);
     final totalVisible = workList.length + filteredEvents.length;
 
     return ErtadTabScrollView(
@@ -186,13 +204,16 @@ class _TasksTabScreenState extends ConsumerState<TasksTabScreen> {
         await ref.read(shellSessionProvider.notifier).refreshWorkspace();
         if (!context.mounted) return;
         if (ref.read(shellSessionProvider).isOffline) {
-          ref.read(ertadFeedbackProvider.notifier).showWarning(
-            shellTr(
-              context,
-              'session_check_unavailable',
-              fallback: 'Connection unavailable. Pull down to retry syncing.',
-            ),
-          );
+          ref
+              .read(ertadFeedbackProvider.notifier)
+              .showWarning(
+                shellTr(
+                  context,
+                  'session_check_unavailable',
+                  fallback:
+                      'Connection unavailable. Pull down to retry syncing.',
+                ),
+              );
         }
       },
       children: [
@@ -211,11 +232,7 @@ class _TasksTabScreenState extends ConsumerState<TasksTabScreen> {
               onPressed: _createTask,
               icon: const Icon(Icons.add_task_rounded, size: 18),
               label: Text(
-                shellTr(
-                  context,
-                  'mgr_create_task_btn',
-                  fallback: 'New task',
-                ),
+                shellTr(context, 'mgr_create_task_btn', fallback: 'New task'),
               ),
             ),
           ),
@@ -326,29 +343,30 @@ class _TasksTabScreenState extends ConsumerState<TasksTabScreen> {
                           ErtadStatusPill(
                             label: switch (rsvpStatus) {
                               'going' => shellTr(
-                                  context,
-                                  'event_going_label',
-                                  fallback: 'Going',
-                                ),
+                                context,
+                                'event_going_label',
+                                fallback: 'Going',
+                              ),
                               'waitlist' => shellTr(
-                                  context,
-                                  'event_status_waitlist',
-                                  fallback: 'Waitlisted',
-                                ),
+                                context,
+                                'event_status_waitlist',
+                                fallback: 'Waitlisted',
+                              ),
                               'checked_in' => shellTr(
-                                  context,
-                                  'event_status_checked_in',
-                                  fallback: 'Checked in',
-                                ),
+                                context,
+                                'event_status_checked_in',
+                                fallback: 'Checked in',
+                              ),
                               _ when rsvpStatus.isNotEmpty => rsvpStatus,
                               _ => shellTr(
-                                  context,
-                                  'event_rsvp_label',
-                                  fallback: 'RSVP',
-                                ),
+                                context,
+                                'event_rsvp_label',
+                                fallback: 'RSVP',
+                              ),
                             },
                             icon: Icons.check_circle_outline_rounded,
-                            tone: rsvpStatus == 'going' ||
+                            tone:
+                                rsvpStatus == 'going' ||
                                     rsvpStatus == 'checked_in'
                                 ? ErtadTone.success
                                 : ErtadTone.primary,
@@ -417,8 +435,10 @@ class _TasksTabScreenState extends ConsumerState<TasksTabScreen> {
                               ),
                               if (myStatus != null && myStatus.isNotEmpty)
                                 ErtadStatusPill(
-                                  label:
-                                      _localizedWorkStatus(context, myStatus),
+                                  label: _localizedWorkStatus(
+                                    context,
+                                    myStatus,
+                                  ),
                                   tone: ErtadTone.primary,
                                 ),
                             ],

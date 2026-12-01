@@ -79,52 +79,55 @@ void main() {
     expect(await queue.list(), isEmpty);
   });
 
-  test('OfflineActionQueue flushDetailed replays successes, drops permanent 4xx and retains transient errors', () async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
-    final queue = OfflineActionQueue();
+  test(
+    'OfflineActionQueue flushDetailed replays successes, drops permanent 4xx and retains transient errors',
+    () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final queue = OfflineActionQueue();
 
-    await queue.enqueue(
-      const OfflineQueuedAction(
-        idempotencyKey: 'ok-post',
-        kind: 'channel_post',
-        organizationId: '11111111-1111-4111-8111-111111111111',
-        payload: {'channelId': 'ch-1', 'body': 'Offline message'},
-        createdAtIso: '2026-11-21T10:00:00Z',
-      ),
-    );
-    await queue.enqueue(
-      const OfflineQueuedAction(
-        idempotencyKey: 'drop-rsvp',
-        kind: 'event_rsvp',
-        organizationId: '11111111-1111-4111-8111-111111111111',
-        payload: {'eventId': 'ev-409', 'action': 'rsvp'},
-        createdAtIso: '2026-11-21T10:01:00Z',
-      ),
-    );
-    await queue.enqueue(
-      const OfflineQueuedAction(
-        idempotencyKey: 'retry-rsvp',
-        kind: 'event_rsvp',
-        organizationId: '11111111-1111-4111-8111-111111111111',
-        payload: {'eventId': 'ev-503', 'action': 'cancel'},
-        createdAtIso: '2026-11-21T10:02:00Z',
-      ),
-    );
+      await queue.enqueue(
+        const OfflineQueuedAction(
+          idempotencyKey: 'ok-post',
+          kind: 'channel_post',
+          organizationId: '11111111-1111-4111-8111-111111111111',
+          payload: {'channelId': 'ch-1', 'body': 'Offline message'},
+          createdAtIso: '2026-11-21T10:00:00Z',
+        ),
+      );
+      await queue.enqueue(
+        const OfflineQueuedAction(
+          idempotencyKey: 'drop-rsvp',
+          kind: 'event_rsvp',
+          organizationId: '11111111-1111-4111-8111-111111111111',
+          payload: {'eventId': 'ev-409', 'action': 'rsvp'},
+          createdAtIso: '2026-11-21T10:01:00Z',
+        ),
+      );
+      await queue.enqueue(
+        const OfflineQueuedAction(
+          idempotencyKey: 'retry-rsvp',
+          kind: 'event_rsvp',
+          organizationId: '11111111-1111-4111-8111-111111111111',
+          payload: {'eventId': 'ev-503', 'action': 'cancel'},
+          createdAtIso: '2026-11-21T10:02:00Z',
+        ),
+      );
 
-    int rsvpIdx = 0;
-    final api = _QueueFakeApi()
-      ..onPost = (() => 200)
-      ..onRsvp = (() {
-        // First RSVP returns permanent 409 conflict (dropped), second returns transient 503 (retained).
-        return rsvpIdx++ == 0 ? 409 : 503;
-      });
-    final res = await queue.flushDetailed(api);
-    expect(res.flushed, 1);
-    expect(res.dropped, 1);
-    expect(res.remaining, 1);
-    expect(await queue.count(), 1);
+      int rsvpIdx = 0;
+      final api = _QueueFakeApi()
+        ..onPost = (() => 200)
+        ..onRsvp = (() {
+          // First RSVP returns permanent 409 conflict (dropped), second returns transient 503 (retained).
+          return rsvpIdx++ == 0 ? 409 : 503;
+        });
+      final res = await queue.flushDetailed(api);
+      expect(res.flushed, 1);
+      expect(res.dropped, 1);
+      expect(res.remaining, 1);
+      expect(await queue.count(), 1);
 
-    final leftover = await queue.list();
-    expect(leftover.single.idempotencyKey, 'retry-rsvp');
-  });
+      final leftover = await queue.list();
+      expect(leftover.single.idempotencyKey, 'retry-rsvp');
+    },
+  );
 }

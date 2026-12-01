@@ -20,7 +20,8 @@ class AppConfig {
   );
 
   /// Backend API base URL (normalized without trailing slash).
-  static String get apiBaseUrl => _rawApiBaseUrl.replaceFirst(RegExp(r'/+$'), '');
+  static String get apiBaseUrl =>
+      _rawApiBaseUrl.replaceFirst(RegExp(r'/+$'), '');
 
   /// Build flavor: dev | staging | prod
   static const String flavor = String.fromEnvironment(

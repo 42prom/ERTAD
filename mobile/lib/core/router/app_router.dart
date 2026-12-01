@@ -105,4 +105,3 @@ GoRouter createErtadRouter({String initialLocation = '/home'}) {
     ],
   );
 }
-

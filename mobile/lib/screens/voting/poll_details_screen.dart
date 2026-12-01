@@ -161,8 +161,9 @@ class _PollDetailsScreenState extends State<PollDetailsScreen> {
                     const SizedBox(height: 12),
                     Text(
                       widget.poll.title,
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(color: p.text),
+                      style: Theme.of(
+                        context,
+                      ).textTheme.headlineSmall?.copyWith(color: p.text),
                       textAlign: TextAlign.center,
                     ),
                   ],
@@ -193,9 +194,8 @@ class _PollDetailsScreenState extends State<PollDetailsScreen> {
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 10),
                             child: ErtadSurfaceCard(
-                              onTap: () => setState(
-                                () => _selectedOptionId = option.id,
-                              ),
+                              onTap: () =>
+                                  setState(() => _selectedOptionId = option.id),
                               backgroundColor: isSelected
                                   ? p.primarySoft
                                   : p.surface,

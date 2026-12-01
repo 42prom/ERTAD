@@ -90,7 +90,8 @@ class AdaptiveHeader extends ConsumerWidget {
                                     Positioned(
                                       right: -3,
                                       bottom: -3,
-                                      child: session.m4AssuranceLevel ==
+                                      child:
+                                          session.m4AssuranceLevel ==
                                               'biometric_verified'
                                           ? Container(
                                               decoration: BoxDecoration(

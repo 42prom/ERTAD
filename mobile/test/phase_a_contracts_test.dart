@@ -179,7 +179,10 @@ class _FakeMobileApiClient extends MobileApiClient {
     String? membershipId,
   }) async {
     primaryGroupUpdates.add(membershipId);
-    return {'organizationId': organizationId, 'primaryMembershipId': membershipId};
+    return {
+      'organizationId': organizationId,
+      'primaryMembershipId': membershipId,
+    };
   }
 
   @override
@@ -856,13 +859,14 @@ void main() {
               ),
             ),
           ],
-          child: legacy_provider.ChangeNotifierProvider<LocalizationService>.value(
-            value: loc,
-            child: MaterialApp(
-              theme: ErtadTheme.lightTheme,
-              home: const Scaffold(body: OrgContextSheet()),
-            ),
-          ),
+          child:
+              legacy_provider.ChangeNotifierProvider<LocalizationService>.value(
+                value: loc,
+                child: MaterialApp(
+                  theme: ErtadTheme.lightTheme,
+                  home: const Scaffold(body: OrgContextSheet()),
+                ),
+              ),
         );
       }
 
@@ -889,13 +893,9 @@ void main() {
     'MobileApiClient._withDevStepUpRetry catches DioException 428, runs dev step-up, and retries creation once',
     () async {
       final adapter = _StepUpRetryStubAdapter();
-      final dio = Dio(
-        BaseOptions(baseUrl: 'http://127.0.0.1:13000/api/v1'),
-      )..httpClientAdapter = adapter;
-      final client = MobileApiClient(
-        dio: dio,
-        allowDevStepUp: true,
-      );
+      final dio = Dio(BaseOptions(baseUrl: 'http://127.0.0.1:13000/api/v1'))
+        ..httpClientAdapter = adapter;
+      final client = MobileApiClient(dio: dio, allowDevStepUp: true);
 
       final result = await client.createWorkItem(
         organizationId: '11111111-1111-4111-8111-111111111111',
@@ -941,7 +941,12 @@ void main() {
           },
         ]
         ..channelsResponse = const [
-          {'id': 'ch-b', 'title': 'Didube Main', 'kind': 'group', 'unreadCount': 2},
+          {
+            'id': 'ch-b',
+            'title': 'Didube Main',
+            'kind': 'group',
+            'unreadCount': 2,
+          },
         ];
 
       final notifier = ShellSessionNotifier(api);
@@ -958,14 +963,24 @@ void main() {
       await Future<void>.delayed(Duration.zero);
 
       api.channelsResponse = const [
-        {'id': 'ch-a', 'title': 'Saburtalo Main', 'kind': 'group', 'unreadCount': 0},
+        {
+          'id': 'ch-a',
+          'title': 'Saburtalo Main',
+          'kind': 'group',
+          'unreadCount': 0,
+        },
       ];
       notifier.selectGroup('group-a');
       expect(notifier.state.liveChannels, isEmpty);
       expect(notifier.state.activeGroupUnitId, 'group-a');
 
       stale.complete(const [
-        {'id': 'ch-stale', 'title': 'Stale Group B', 'kind': 'group', 'unreadCount': 9},
+        {
+          'id': 'ch-stale',
+          'title': 'Stale Group B',
+          'kind': 'group',
+          'unreadCount': 9,
+        },
       ]);
       await staleRefresh;
       await Future<void>.delayed(Duration.zero);
@@ -991,11 +1006,18 @@ void main() {
 
       // signOut purges persisted group context & group-keyed offline cache
       final prefsBefore = await SharedPreferences.getInstance();
-      await prefsBefore.setString('ertad_offline_cache_11111111-1111-4111-8111-111111111111_group-b', '{}');
+      await prefsBefore.setString(
+        'ertad_offline_cache_11111111-1111-4111-8111-111111111111_group-b',
+        '{}',
+      );
       await notifier.signOut();
       final prefsAfter = await SharedPreferences.getInstance();
       expect(
-        prefsAfter.getKeys().where((k) => k.startsWith('ertad_active_group_id_') || k.startsWith('ertad_offline_cache_')),
+        prefsAfter.getKeys().where(
+          (k) =>
+              k.startsWith('ertad_active_group_id_') ||
+              k.startsWith('ertad_offline_cache_'),
+        ),
         isEmpty,
       );
     },
@@ -1011,7 +1033,11 @@ void main() {
             'id': 'group-a',
             'name': 'Saburtalo Group A',
             'geographicAreaId': 'GE-TB-SABURTALO',
-            'geography': {'id': 'GE-TB-SABURTALO', 'nameKa': 'საბურთალო', 'nameEn': 'Saburtalo'},
+            'geography': {
+              'id': 'GE-TB-SABURTALO',
+              'nameKa': 'საბურთალო',
+              'nameEn': 'Saburtalo',
+            },
             'positionName': 'Group Member',
             'alreadyMember': false,
             'pendingRequestId': null,
@@ -1028,13 +1054,14 @@ void main() {
             mobileApiClientProvider.overrideWithValue(api),
             shellSessionProvider.overrideWith((ref) => notifier),
           ],
-          child: legacy_provider.ChangeNotifierProvider<LocalizationService>.value(
-            value: loc,
-            child: MaterialApp(
-              theme: ErtadTheme.lightTheme,
-              home: const Scaffold(body: TerritoryAdmissionSheet()),
-            ),
-          ),
+          child:
+              legacy_provider.ChangeNotifierProvider<LocalizationService>.value(
+                value: loc,
+                child: MaterialApp(
+                  theme: ErtadTheme.lightTheme,
+                  home: const Scaffold(body: TerritoryAdmissionSheet()),
+                ),
+              ),
         ),
       );
       await tester.pumpAndSettle();

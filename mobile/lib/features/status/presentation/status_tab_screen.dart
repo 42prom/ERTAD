@@ -70,13 +70,16 @@ class StatusTabScreen extends ConsumerWidget {
         await ref.read(shellSessionProvider.notifier).refreshWorkspace();
         if (!context.mounted) return;
         if (ref.read(shellSessionProvider).isOffline) {
-          ref.read(ertadFeedbackProvider.notifier).showWarning(
-            shellTr(
-              context,
-              'session_check_unavailable',
-              fallback: 'Connection unavailable. Pull down to retry syncing.',
-            ),
-          );
+          ref
+              .read(ertadFeedbackProvider.notifier)
+              .showWarning(
+                shellTr(
+                  context,
+                  'session_check_unavailable',
+                  fallback:
+                      'Connection unavailable. Pull down to retry syncing.',
+                ),
+              );
         }
       },
       children: [
@@ -129,7 +132,9 @@ class StatusTabScreen extends ConsumerWidget {
           onCopyCode: (code) {
             HapticFeedback.lightImpact();
             Clipboard.setData(ClipboardData(text: code));
-            ref.read(ertadFeedbackProvider.notifier).showSuccess(
+            ref
+                .read(ertadFeedbackProvider.notifier)
+                .showSuccess(
                   shellTr(
                     context,
                     'profile_code_copied',
@@ -244,11 +249,7 @@ class StatusTabScreen extends ConsumerWidget {
               ErtadTimelineTile(
                 icon: Icons.event_available_rounded,
                 tone: ErtadTone.success,
-                title: shellTr(
-                  context,
-                  'tasks_tab_events',
-                  fallback: 'Events',
-                ),
+                title: shellTr(context, 'tasks_tab_events', fallback: 'Events'),
                 subtitle: session.liveEvents.isNotEmpty
                     ? (session.liveEvents.first['title']?.toString() ?? '')
                     : shellTr(
@@ -437,17 +438,17 @@ class _PersonalReferralsCard extends StatelessWidget {
                       fallback: 'Points earned from referrals',
                     ),
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: p.text,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      color: p.text,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
                 Text(
                   '+$pointsEarned',
                   style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                        fontWeight: FontWeight.w800,
-                        color: p.primary,
-                      ),
+                    fontWeight: FontWeight.w800,
+                    color: p.primary,
+                  ),
                 ),
               ],
             ),
@@ -464,9 +465,9 @@ class _PersonalReferralsCard extends StatelessWidget {
               child: Text(
                 ruleParts.join(' · '),
                 style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                      color: p.primary,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  color: p.primary,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ),
           ],
@@ -603,11 +604,7 @@ class _RefStatCell extends StatelessWidget {
   final String label;
   final String? subtitle;
 
-  const _RefStatCell({
-    required this.value,
-    required this.label,
-    this.subtitle,
-  });
+  const _RefStatCell({required this.value, required this.label, this.subtitle});
 
   @override
   Widget build(BuildContext context) {
@@ -628,9 +625,9 @@ class _RefStatCell extends StatelessWidget {
             child: Text(
               value,
               style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
-                    color: p.text,
-                  ),
+                fontWeight: FontWeight.w800,
+                color: p.text,
+              ),
             ),
           ),
           const SizedBox(height: 2),
@@ -648,10 +645,9 @@ class _RefStatCell extends StatelessWidget {
               subtitle!,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: p.success,
-                    fontSize: 10,
-                  ),
+              style: Theme.of(
+                context,
+              ).textTheme.labelSmall?.copyWith(color: p.success, fontSize: 10),
             ),
           ],
         ],

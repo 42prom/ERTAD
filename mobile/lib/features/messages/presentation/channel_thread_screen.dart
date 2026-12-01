@@ -130,11 +130,13 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
     } catch (err) {
       if (!mounted) return;
       setState(() => _loading = false);
-      ref.read(ertadFeedbackProvider.notifier).showError(
-        err,
-        retryLabel: shellTr(context, 'retry', fallback: 'Retry'),
-        onRetry: () => _loadThread(scrollToEnd: scrollToEnd),
-      );
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showError(
+            err,
+            retryLabel: shellTr(context, 'retry', fallback: 'Retry'),
+            onRetry: () => _loadThread(scrollToEnd: scrollToEnd),
+          );
     }
   }
 
@@ -171,11 +173,13 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
     final readSeq = (_channel['readSeq'] as num?)?.toInt() ?? 0;
     if (lastSeq <= readSeq || _channelId.isEmpty) return;
     try {
-      await ref.read(mobileApiClientProvider).markChannelRead(
-        organizationId: widget.organizationId,
-        channelId: _channelId,
-        seq: lastSeq,
-      );
+      await ref
+          .read(mobileApiClientProvider)
+          .markChannelRead(
+            organizationId: widget.organizationId,
+            channelId: _channelId,
+            seq: lastSeq,
+          );
       if (!mounted) return;
       ref.read(shellSessionProvider.notifier).refreshWorkspace();
     } catch (_) {
@@ -347,14 +351,16 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
           _replyTarget = null;
           _sending = false;
         });
-        ref.read(ertadFeedbackProvider.notifier).showWarning(
-          shellTr(
-            context,
-            'offline_queued_notice',
-            fallback:
-                'Offline — saved to queue and will send automatically once connected.',
-          ),
-        );
+        ref
+            .read(ertadFeedbackProvider.notifier)
+            .showWarning(
+              shellTr(
+                context,
+                'offline_queued_notice',
+                fallback:
+                    'Offline — saved to queue and will send automatically once connected.',
+              ),
+            );
         return;
       }
       setState(() => _sending = false);
@@ -382,24 +388,28 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
     );
     if (updated != null && mounted) {
       setState(() => _channel = Map<String, dynamic>.from(updated));
-      ref.read(ertadFeedbackProvider.notifier).showSuccess(
-        shellTr(
-          context,
-          'msg_participants_added',
-          fallback: 'Participants added to chat',
-        ),
-      );
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showSuccess(
+            shellTr(
+              context,
+              'msg_participants_added',
+              fallback: 'Participants added to chat',
+            ),
+          );
       await _loadThread();
     }
   }
 
   Future<void> _toggleMute() async {
     try {
-      await ref.read(mobileApiClientProvider).setChannelMuted(
-        organizationId: widget.organizationId,
-        channelId: _channelId,
-        muted: !_isMuted,
-      );
+      await ref
+          .read(mobileApiClientProvider)
+          .setChannelMuted(
+            organizationId: widget.organizationId,
+            channelId: _channelId,
+            muted: !_isMuted,
+          );
       await _loadThread();
     } catch (err) {
       if (!mounted) return;
@@ -430,11 +440,13 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
       if (!confirmed || !mounted) return;
     }
     try {
-      await ref.read(mobileApiClientProvider).setDirectBlocked(
-        organizationId: widget.organizationId,
-        channelId: _channelId,
-        blocked: !_blockedByMe,
-      );
+      await ref
+          .read(mobileApiClientProvider)
+          .setDirectBlocked(
+            organizationId: widget.organizationId,
+            channelId: _channelId,
+            blocked: !_blockedByMe,
+          );
       await _loadThread();
       if (!mounted) return;
       ref.read(shellSessionProvider.notifier).refreshWorkspace();
@@ -446,12 +458,14 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
 
   Future<void> _toggleReaction(String messageId, String emoji) async {
     try {
-      await ref.read(mobileApiClientProvider).reactChannelMessage(
-        organizationId: widget.organizationId,
-        channelId: _channelId,
-        messageId: messageId,
-        emoji: emoji,
-      );
+      await ref
+          .read(mobileApiClientProvider)
+          .reactChannelMessage(
+            organizationId: widget.organizationId,
+            channelId: _channelId,
+            messageId: messageId,
+            emoji: emoji,
+          );
       await _loadThread();
     } catch (err) {
       if (!mounted) return;
@@ -461,11 +475,13 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
 
   Future<void> _removeOwn(String messageId) async {
     try {
-      await ref.read(mobileApiClientProvider).removeChannelMessage(
-        organizationId: widget.organizationId,
-        channelId: _channelId,
-        messageId: messageId,
-      );
+      await ref
+          .read(mobileApiClientProvider)
+          .removeChannelMessage(
+            organizationId: widget.organizationId,
+            channelId: _channelId,
+            messageId: messageId,
+          );
       await _loadThread();
     } catch (err) {
       if (!mounted) return;
@@ -506,20 +522,24 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
     );
     if (picked == null || !mounted) return;
     try {
-      await ref.read(mobileApiClientProvider).reportChannelMessage(
-        organizationId: widget.organizationId,
-        channelId: _channelId,
-        messageId: messageId,
-        category: picked,
-      );
+      await ref
+          .read(mobileApiClientProvider)
+          .reportChannelMessage(
+            organizationId: widget.organizationId,
+            channelId: _channelId,
+            messageId: messageId,
+            category: picked,
+          );
       if (!mounted) return;
-      ref.read(ertadFeedbackProvider.notifier).showSuccess(
-        shellTr(
-          context,
-          'msg_reported_toast',
-          fallback: 'Message reported for review',
-        ),
-      );
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showSuccess(
+            shellTr(
+              context,
+              'msg_reported_toast',
+              fallback: 'Message reported for review',
+            ),
+          );
     } catch (err) {
       if (!mounted) return;
       ref.read(ertadFeedbackProvider.notifier).showError(err);
@@ -627,13 +647,15 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
                   Navigator.of(sheetCtx).pop();
                   await Clipboard.setData(ClipboardData(text: body));
                   if (!mounted) return;
-                  ref.read(ertadFeedbackProvider.notifier).showSuccess(
-                    shellTr(
-                      context,
-                      'msg_text_copied',
-                      fallback: 'Text copied',
-                    ),
-                  );
+                  ref
+                      .read(ertadFeedbackProvider.notifier)
+                      .showSuccess(
+                        shellTr(
+                          context,
+                          'msg_text_copied',
+                          fallback: 'Text copied',
+                        ),
+                      );
                 },
               ),
             if (!removed && mine)
@@ -865,9 +887,7 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
             ? p.background.withValues(alpha: 0.72)
             : p.elevated.withValues(alpha: 0.9),
         borderRadius: BorderRadius.circular(10),
-        border: Border(
-          left: BorderSide(color: p.primary, width: 3.5),
-        ),
+        border: Border(left: BorderSide(color: p.primary, width: 3.5)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -944,10 +964,7 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
                 minHeight: 110,
                 maxWidth: 280,
               ),
-              child: Image.memory(
-                cachedBytes,
-                fit: BoxFit.cover,
-              ),
+              child: Image.memory(cachedBytes, fit: BoxFit.cover),
             ),
           ),
         ),
@@ -971,10 +988,7 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
                     minHeight: 110,
                     maxWidth: 280,
                   ),
-                  child: Image.memory(
-                    imgBytes,
-                    fit: BoxFit.cover,
-                  ),
+                  child: Image.memory(imgBytes, fit: BoxFit.cover),
                 ),
               ),
             );
@@ -983,11 +997,7 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
             return ActionChip(
               avatar: Icon(Icons.image_outlined, size: 16, color: p.primary),
               label: Text(
-                shellTr(
-                  context,
-                  'msg_view_attachment',
-                  fallback: 'View photo',
-                ),
+                shellTr(context, 'msg_view_attachment', fallback: 'View photo'),
               ),
               onPressed: () {
                 setState(() => _attachmentLoadFutures.remove(attachmentId));
@@ -1216,19 +1226,15 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
               child: Row(
                 children: [
                   Expanded(
-                    child: _buildReplyQuoteCard(
-                      context,
-                      <String, dynamic>{
-                        'seq': _replyTarget!['seq'],
-                        'removed': _replyTarget!['removed'] == true,
-                        'mine': _replyTarget!['mine'] == true,
-                        'authorLabel': _replyTarget!['authorLabel'],
-                        'authorCode': _replyTarget!['authorCode'],
-                        'body': _replyTarget!['body'],
-                        'hasAttachment': _replyTarget!['attachment'] != null,
-                      },
-                      inBubble: false,
-                    ),
+                    child: _buildReplyQuoteCard(context, <String, dynamic>{
+                      'seq': _replyTarget!['seq'],
+                      'removed': _replyTarget!['removed'] == true,
+                      'mine': _replyTarget!['mine'] == true,
+                      'authorLabel': _replyTarget!['authorLabel'],
+                      'authorCode': _replyTarget!['authorCode'],
+                      'body': _replyTarget!['body'],
+                      'hasAttachment': _replyTarget!['attachment'] != null,
+                    }, inBubble: false),
                   ),
                   const SizedBox(width: 4),
                   IconButton(

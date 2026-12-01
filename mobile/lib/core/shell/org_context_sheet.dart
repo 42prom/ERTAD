@@ -84,9 +84,7 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
       useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => RegionSelectionSheet(
-        selectedCode: _localRegionCode,
-      ),
+      builder: (_) => RegionSelectionSheet(selectedCode: _localRegionCode),
     );
     if (selected != null) {
       await StorageService().saveRegionCodes([selected.code]);
@@ -112,7 +110,9 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
             .updateMemberPhone(clear: true);
         if (!mounted) return;
         HapticFeedback.lightImpact();
-        ref.read(ertadFeedbackProvider.notifier).showSuccess(
+        ref
+            .read(ertadFeedbackProvider.notifier)
+            .showSuccess(
               shellTr(
                 context,
                 'profile_phone_cleared',
@@ -125,7 +125,9 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
             .updateMemberPhone(phone: action);
         if (!mounted) return;
         HapticFeedback.lightImpact();
-        ref.read(ertadFeedbackProvider.notifier).showSuccess(
+        ref
+            .read(ertadFeedbackProvider.notifier)
+            .showSuccess(
               shellTr(
                 context,
                 'profile_phone_saved',
@@ -133,7 +135,9 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
               ),
             );
       } else {
-        ref.read(ertadFeedbackProvider.notifier).showWarning(
+        ref
+            .read(ertadFeedbackProvider.notifier)
+            .showWarning(
               shellTr(
                 context,
                 'profile_phone_error',
@@ -143,7 +147,9 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
       }
     } catch (_) {
       if (!mounted) return;
-      ref.read(ertadFeedbackProvider.notifier).showWarning(
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showWarning(
             shellTr(
               context,
               'profile_phone_error',
@@ -161,7 +167,9 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
           .setPrimaryGoogleAccount(accountId);
     } catch (_) {
       if (!mounted) return;
-      ref.read(ertadFeedbackProvider.notifier).showWarning(
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showWarning(
             shellTr(
               context,
               'error_retry',
@@ -179,7 +187,9 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
           .removeGoogleAccount(accountId);
     } catch (_) {
       if (!mounted) return;
-      ref.read(ertadFeedbackProvider.notifier).showWarning(
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showWarning(
             shellTr(
               context,
               'error_retry',
@@ -192,7 +202,11 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
   Future<void> _enterReferralDialog() async {
     final code = await showErtadTextInputDialog(
       context,
-      title: shellTr(context, 'ref_enter_code_title', fallback: 'Referrer code'),
+      title: shellTr(
+        context,
+        'ref_enter_code_title',
+        fallback: 'Referrer code',
+      ),
       hintText: shellTr(
         context,
         'ref_enter_code_hint',
@@ -208,7 +222,9 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
       await ref.read(shellSessionProvider.notifier).redeemReferralCode(code);
       if (!mounted) return;
       HapticFeedback.mediumImpact();
-      ref.read(ertadFeedbackProvider.notifier).showSuccess(
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showSuccess(
             shellTr(
               context,
               'ref_code_applied',
@@ -217,7 +233,9 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
           );
     } catch (_) {
       if (!mounted) return;
-      ref.read(ertadFeedbackProvider.notifier).showWarning(
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showWarning(
             shellTr(
               context,
               'ref_code_error',
@@ -235,13 +253,13 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
     final isVerified = session.m4AssuranceLevel == 'biometric_verified';
     final displayTitle =
         session.privacyLevel == PrivacyDisclosureLevel.sharedContextOptIn &&
-                (session.optInDisplayName?.trim().isNotEmpty ?? false)
-            ? session.optInDisplayName!.trim()
-            : shellTr(
-                context,
-                'profile_anonymous_member',
-                fallback: 'Anonymous member',
-              );
+            (session.optInDisplayName?.trim().isNotEmpty ?? false)
+        ? session.optInDisplayName!.trim()
+        : shellTr(
+            context,
+            'profile_anonymous_member',
+            fallback: 'Anonymous member',
+          );
 
     final prof = session.memberProfile;
     final citizenship = prof?['citizenshipCountry']?.toString().trim() ?? '';
@@ -346,30 +364,30 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                                           fallback: 'New device detected',
                                         )
                                       : isVerified
-                                          ? (permanentVerification
-                                              ? shellTr(
-                                                  context,
-                                                  'm4_permanent_badge',
-                                                  fallback:
-                                                      'Permanently verified · Never expires',
-                                                )
-                                              : shellTr(
-                                                  context,
-                                                  'profile_verified_status',
-                                                  fallback: 'Verified',
-                                                ))
-                                          : shellTr(
-                                              context,
-                                              'profile_unverified_status',
-                                              fallback: 'Unverified',
-                                            ),
+                                      ? (permanentVerification
+                                            ? shellTr(
+                                                context,
+                                                'm4_permanent_badge',
+                                                fallback:
+                                                    'Permanently verified · Never expires',
+                                              )
+                                            : shellTr(
+                                                context,
+                                                'profile_verified_status',
+                                                fallback: 'Verified',
+                                              ))
+                                      : shellTr(
+                                          context,
+                                          'profile_unverified_status',
+                                          fallback: 'Unverified',
+                                        ),
                                   style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(
                                         color: needsSelfieReauth
                                             ? p.warning
                                             : isVerified
-                                                ? p.success
-                                                : p.warning,
+                                            ? p.success
+                                            : p.warning,
                                         fontWeight: FontWeight.w600,
                                       ),
                                 ),
@@ -438,72 +456,72 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                                 ),
                               )
                             : isVerified
-                                ? Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 10,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: p.success.withValues(alpha: 0.10),
-                                      borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(
-                                        color: p.success.withValues(alpha: 0.28),
-                                      ),
-                                    ),
-                                    child: Row(
-                                      children: [
-                                        Icon(
-                                          Icons.verified_user_rounded,
-                                          size: 18,
-                                          color: p.success,
-                                        ),
-                                        const SizedBox(width: 8),
-                                        Expanded(
-                                          child: Text(
-                                            shellTr(
-                                              context,
-                                              'm4_device_confirmed_badge',
-                                              fallback:
-                                                  'Permanently verified · This device is confirmed',
-                                            ),
-                                            style: Theme.of(context)
-                                                .textTheme
-                                                .bodySmall
-                                                ?.copyWith(
-                                                  color: p.success,
-                                                  fontWeight: FontWeight.w600,
-                                                ),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  )
-                                : FilledButton.icon(
-                                    onPressed: () {
-                                      HapticFeedback.selectionClick();
-                                      final nav = Navigator.of(
-                                        context,
-                                        rootNavigator: true,
-                                      );
-                                      nav.pop();
-                                      nav.push(
-                                        MaterialPageRoute<void>(
-                                          builder: (_) => const IntroScreen(),
-                                        ),
-                                      );
-                                    },
-                                    icon: const Icon(
-                                      Icons.fingerprint_rounded,
-                                      size: 18,
-                                    ),
-                                    label: Text(
-                                      shellTr(
-                                        context,
-                                        'profile_verify_cta',
-                                        fallback: 'Verify identity',
-                                      ),
-                                    ),
+                            ? Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: p.success.withValues(alpha: 0.10),
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: p.success.withValues(alpha: 0.28),
                                   ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.verified_user_rounded,
+                                      size: 18,
+                                      color: p.success,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        shellTr(
+                                          context,
+                                          'm4_device_confirmed_badge',
+                                          fallback:
+                                              'Permanently verified · This device is confirmed',
+                                        ),
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              color: p.success,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              )
+                            : FilledButton.icon(
+                                onPressed: () {
+                                  HapticFeedback.selectionClick();
+                                  final nav = Navigator.of(
+                                    context,
+                                    rootNavigator: true,
+                                  );
+                                  nav.pop();
+                                  nav.push(
+                                    MaterialPageRoute<void>(
+                                      builder: (_) => const IntroScreen(),
+                                    ),
+                                  );
+                                },
+                                icon: const Icon(
+                                  Icons.fingerprint_rounded,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  shellTr(
+                                    context,
+                                    'profile_verify_cta',
+                                    fallback: 'Verify identity',
+                                  ),
+                                ),
+                              ),
                       ),
                     ],
                   ),
@@ -579,7 +597,8 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                           ),
                         ),
                       ),
-                      if (_localFullName != null || _localBirthDate != null) ...[
+                      if (_localFullName != null ||
+                          _localBirthDate != null) ...[
                         const SizedBox(height: 8),
                         Row(
                           children: [
@@ -627,7 +646,7 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                                 ),
                           style: hasPhone && phoneHint.isNotEmpty
                               ? Theme.of(context).textTheme.titleSmall
-                                  ?.copyWith(fontFamily: 'monospace')
+                                    ?.copyWith(fontFamily: 'monospace')
                               : null,
                         ),
                         subtitle: hasPhone
@@ -825,8 +844,9 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                                     emailHint.isNotEmpty ? emailHint : 'Google',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
-                                    style:
-                                        Theme.of(context).textTheme.bodySmall,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.bodySmall,
                                   ),
                                 ),
                                 if (isPrimary)
@@ -946,13 +966,13 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                                 children: [
                                   Text(
                                     grp.unitName,
-                                    style: Theme.of(context).textTheme.titleSmall,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.titleSmall,
                                   ),
                                   Text(
                                     grp.positionName,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
+                                    style: Theme.of(context).textTheme.bodySmall
                                         ?.copyWith(color: p.muted),
                                   ),
                                 ],
@@ -974,9 +994,7 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                                     'territory_primary_badge',
                                     fallback: 'Primary',
                                   ),
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .labelSmall
+                                  style: Theme.of(context).textTheme.labelSmall
                                       ?.copyWith(
                                         color: p.primary,
                                         fontWeight: FontWeight.w700,
@@ -1008,7 +1026,8 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                                           shellTr(
                                             context,
                                             'territory_primary_updated',
-                                            fallback: 'Primary local group updated',
+                                            fallback:
+                                                'Primary local group updated',
                                           ),
                                         );
                                   } catch (_) {
@@ -1043,7 +1062,11 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                         borderColor: p.warning.withValues(alpha: 0.5),
                         child: Row(
                           children: [
-                            Icon(Icons.hourglass_top_rounded, color: p.warning, size: 18),
+                            Icon(
+                              Icons.hourglass_top_rounded,
+                              color: p.warning,
+                              size: 18,
+                            ),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
@@ -1057,9 +1080,7 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                                 'territory_pending_badge',
                                 fallback: 'Pending review',
                               ),
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelSmall
+                              style: Theme.of(context).textTheme.labelSmall
                                   ?.copyWith(color: p.warning),
                             ),
                           ],
@@ -1074,7 +1095,10 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                         HapticFeedback.selectionClick();
                         showTerritoryAdmissionSheet(context);
                       },
-                      icon: const Icon(Icons.add_location_alt_outlined, size: 18),
+                      icon: const Icon(
+                        Icons.add_location_alt_outlined,
+                        size: 18,
+                      ),
                       label: Text(
                         shellTr(
                           context,
@@ -1178,9 +1202,9 @@ class _StatusChip extends StatelessWidget {
           Text(
             label,
             style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: fg,
-                  fontWeight: FontWeight.w600,
-                ),
+              color: fg,
+              fontWeight: FontWeight.w600,
+            ),
           ),
         ],
       ),
@@ -1373,52 +1397,59 @@ class _ProfileHistoryCard extends StatelessWidget {
               builder: (context, snap) {
                 final currentId = snap.data;
                 return Column(
-                  children: devices.take(5).map((dev) {
-                    final devId = dev['deviceId']?.toString() ?? '';
-                    final shortId = devId.length > 8
-                        ? devId.substring(0, 8)
-                        : devId;
-                    final platform = (dev['platform']?.toString() ?? 'android')
-                        .toUpperCase();
-                    final isCurrent = currentId != null && devId == currentId;
-                    final dateLabel = _shortDate(dev['lastSeenAt']?.toString());
-                    return Padding(
-                      padding: const EdgeInsets.only(bottom: 4),
-                      child: Row(
-                        children: [
-                          Icon(
-                            platform == 'IOS'
-                                ? Icons.phone_iphone_rounded
-                                : Icons.phone_android_rounded,
-                            size: 16,
-                            color: isCurrent ? p.success : p.muted,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              '$platform · $shortId${dateLabel.isNotEmpty ? ' ($dateLabel)' : ''}',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.bodySmall,
-                            ),
-                          ),
-                          if (isCurrent)
-                            Text(
-                              shellTr(
-                                context,
-                                'profile_current_device',
-                                fallback: 'Current',
+                  children: devices
+                      .take(5)
+                      .map((dev) {
+                        final devId = dev['deviceId']?.toString() ?? '';
+                        final shortId = devId.length > 8
+                            ? devId.substring(0, 8)
+                            : devId;
+                        final platform =
+                            (dev['platform']?.toString() ?? 'android')
+                                .toUpperCase();
+                        final isCurrent =
+                            currentId != null && devId == currentId;
+                        final dateLabel = _shortDate(
+                          dev['lastSeenAt']?.toString(),
+                        );
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Row(
+                            children: [
+                              Icon(
+                                platform == 'IOS'
+                                    ? Icons.phone_iphone_rounded
+                                    : Icons.phone_android_rounded,
+                                size: 16,
+                                color: isCurrent ? p.success : p.muted,
                               ),
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(
-                                    color: p.success,
-                                    fontWeight: FontWeight.w700,
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  '$platform · $shortId${dateLabel.isNotEmpty ? ' ($dateLabel)' : ''}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(context).textTheme.bodySmall,
+                                ),
+                              ),
+                              if (isCurrent)
+                                Text(
+                                  shellTr(
+                                    context,
+                                    'profile_current_device',
+                                    fallback: 'Current',
                                   ),
-                            ),
-                        ],
-                      ),
-                    );
-                  }).toList(growable: false),
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(
+                                        color: p.success,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                ),
+                            ],
+                          ),
+                        );
+                      })
+                      .toList(growable: false),
                 );
               },
             ),
@@ -1452,8 +1483,9 @@ class _ProfileHistoryCard extends StatelessWidget {
                       fallback: 'Initial eID verification',
                     );
               final rawMatch = item['faceMatchScore'];
-              final matchPct =
-                  rawMatch is num ? (rawMatch * 100).round() : null;
+              final matchPct = rawMatch is num
+                  ? (rawMatch * 100).round()
+                  : null;
               final label = matchPct != null
                   ? '$title · ${shellTr(context, 'profile_match_prefix', fallback: 'Match')} $matchPct%'
                   : title;
@@ -1635,10 +1667,7 @@ class _CountryPhoneSheetState extends State<_CountryPhoneSheet> {
                       ..._codes.map(
                         (c) => DropdownMenuItem<String>(
                           value: c.code,
-                          child: Text(
-                            c.label,
-                            overflow: TextOverflow.ellipsis,
-                          ),
+                          child: Text(c.label, overflow: TextOverflow.ellipsis),
                         ),
                       ),
                       DropdownMenuItem<String>(
@@ -1707,23 +1736,17 @@ class _CountryPhoneSheetState extends State<_CountryPhoneSheet> {
                   TextButton(
                     style: TextButton.styleFrom(foregroundColor: p.danger),
                     onPressed: () => Navigator.of(context).pop('__CLEAR__'),
-                    child: Text(
-                      shellTr(context, 'delete', fallback: 'Remove'),
-                    ),
+                    child: Text(shellTr(context, 'delete', fallback: 'Remove')),
                   ),
                 const Spacer(),
                 TextButton(
                   onPressed: () => Navigator.of(context).pop(),
-                  child: Text(
-                    shellTr(context, 'cancel', fallback: 'Cancel'),
-                  ),
+                  child: Text(shellTr(context, 'cancel', fallback: 'Cancel')),
                 ),
                 const SizedBox(width: 8),
                 FilledButton(
                   onPressed: _submit,
-                  child: Text(
-                    shellTr(context, 'save', fallback: 'Save'),
-                  ),
+                  child: Text(shellTr(context, 'save', fallback: 'Save')),
                 ),
               ],
             ),

@@ -35,22 +35,22 @@ class _GroupReviewsSheetState extends ConsumerState<_GroupReviewsSheet> {
     super.dispose();
   }
 
-  Future<void> _decide(
-    Map<String, dynamic> review,
-    String decision,
-  ) async {
+  Future<void> _decide(Map<String, dynamic> review, String decision) async {
     final reviewId = review['id']?.toString() ?? '';
     if (reviewId.isEmpty || _busyReviewId != null) return;
 
     final reason = _reasonController.text.trim();
     if (reason.length < 10) {
-      ref.read(ertadFeedbackProvider.notifier).showWarning(
-        shellTr(
-          context,
-          'review_reason_too_short',
-          fallback: 'Enter at least 10 characters explaining your decision.',
-        ),
-      );
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showWarning(
+            shellTr(
+              context,
+              'review_reason_too_short',
+              fallback:
+                  'Enter at least 10 characters explaining your decision.',
+            ),
+          );
       return;
     }
 
@@ -71,11 +71,7 @@ class _GroupReviewsSheetState extends ConsumerState<_GroupReviewsSheet> {
           'stepup_body',
           fallback: 'Confirm your session to submit this action?',
         ),
-        confirmLabel: shellTr(
-          context,
-          'stepup_confirm',
-          fallback: 'Confirm',
-        ),
+        confirmLabel: shellTr(context, 'stepup_confirm', fallback: 'Confirm'),
         run: (key) => api.decideReview(
           organizationId: orgId,
           reviewId: reviewId,
@@ -87,19 +83,21 @@ class _GroupReviewsSheetState extends ConsumerState<_GroupReviewsSheet> {
       if (!mounted) return;
       _reasonController.clear();
       setState(() => _busyReviewId = null);
-      ref.read(ertadFeedbackProvider.notifier).showSuccess(
-        decision == 'approved'
-            ? shellTr(
-                context,
-                'review_approved_toast',
-                fallback: 'Membership review approved',
-              )
-            : shellTr(
-                context,
-                'review_rejected_toast',
-                fallback: 'Membership review declined',
-              ),
-      );
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showSuccess(
+            decision == 'approved'
+                ? shellTr(
+                    context,
+                    'review_approved_toast',
+                    fallback: 'Membership review approved',
+                  )
+                : shellTr(
+                    context,
+                    'review_rejected_toast',
+                    fallback: 'Membership review declined',
+                  ),
+          );
       await ref.read(shellSessionProvider.notifier).refreshWorkspace();
     } on ErtadCancelledException {
       if (!mounted) return;
@@ -267,15 +265,14 @@ class _ReviewItemCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           Text(
-            positionName.isNotEmpty ? '$positionName · $targetLabel' : targetLabel,
+            positionName.isNotEmpty
+                ? '$positionName · $targetLabel'
+                : targetLabel,
             style: Theme.of(context).textTheme.titleMedium,
           ),
           if (reason.isNotEmpty) ...[
             const SizedBox(height: 6),
-            Text(
-              reason,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
+            Text(reason, style: Theme.of(context).textTheme.bodySmall),
           ],
           const SizedBox(height: 12),
           Row(

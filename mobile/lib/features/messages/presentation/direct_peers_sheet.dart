@@ -152,9 +152,11 @@ class _DirectPeersSheetState extends ConsumerState<DirectPeersSheet> {
     if (_selfCode.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: '#$_selfCode'));
     if (!mounted) return;
-    ref.read(ertadFeedbackProvider.notifier).showSuccess(
-      '${shellTr(context, 'msg_code_copied', fallback: 'Unique code copied')}: #$_selfCode',
-    );
+    ref
+        .read(ertadFeedbackProvider.notifier)
+        .showSuccess(
+          '${shellTr(context, 'msg_code_copied', fallback: 'Unique code copied')}: #$_selfCode',
+        );
   }
 
   String _extractCode(Map<String, dynamic> peer) {
@@ -371,20 +373,23 @@ class _DirectPeersSheetState extends ConsumerState<DirectPeersSheet> {
                                   .replaceFirst(RegExp(r'^#+'), '');
                               final filteredPeers = rawQ.isEmpty
                                   ? _peers
-                                  : _peers.where((peer) {
-                                      final label =
-                                          (peer['label']?.toString() ?? '')
-                                              .toLowerCase();
-                                      final unit =
-                                          (peer['unitName']?.toString() ?? '')
-                                              .toLowerCase();
-                                      final code = _extractCode(
-                                        peer,
-                                      ).toLowerCase();
-                                      return label.contains(rawQ) ||
-                                          unit.contains(rawQ) ||
-                                          code.contains(rawQ);
-                                    }).toList(growable: false);
+                                  : _peers
+                                        .where((peer) {
+                                          final label =
+                                              (peer['label']?.toString() ?? '')
+                                                  .toLowerCase();
+                                          final unit =
+                                              (peer['unitName']?.toString() ??
+                                                      '')
+                                                  .toLowerCase();
+                                          final code = _extractCode(
+                                            peer,
+                                          ).toLowerCase();
+                                          return label.contains(rawQ) ||
+                                              unit.contains(rawQ) ||
+                                              code.contains(rawQ);
+                                        })
+                                        .toList(growable: false);
 
                               return ListView(
                                 controller: scrollController,
@@ -483,9 +488,12 @@ class _DirectPeersSheetState extends ConsumerState<DirectPeersSheet> {
                                                             overflow:
                                                                 TextOverflow
                                                                     .ellipsis,
-                                                            style: Theme.of(
-                                                              context,
-                                                            ).textTheme.titleMedium,
+                                                            style:
+                                                                Theme.of(
+                                                                      context,
+                                                                    )
+                                                                    .textTheme
+                                                                    .titleMedium,
                                                           ),
                                                         ),
                                                         if (code.isNotEmpty &&

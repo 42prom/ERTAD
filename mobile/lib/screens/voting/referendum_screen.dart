@@ -148,8 +148,9 @@ class _ReferendumScreenState extends State<ReferendumScreen> {
                     const SizedBox(height: 12),
                     Text(
                       widget.poll.title,
-                      style: Theme.of(context).textTheme.headlineSmall
-                          ?.copyWith(color: p.text),
+                      style: Theme.of(
+                        context,
+                      ).textTheme.headlineSmall?.copyWith(color: p.text),
                       textAlign: TextAlign.center,
                     ),
                   ],
@@ -182,9 +183,8 @@ class _ReferendumScreenState extends State<ReferendumScreen> {
                           return Padding(
                             padding: const EdgeInsets.only(bottom: 12),
                             child: ErtadSurfaceCard(
-                              onTap: () => setState(
-                                () => _selectedOptionId = option.id,
-                              ),
+                              onTap: () =>
+                                  setState(() => _selectedOptionId = option.id),
                               backgroundColor: isSelected
                                   ? ertadToneSoftColor(p, tone)
                                   : p.surface,

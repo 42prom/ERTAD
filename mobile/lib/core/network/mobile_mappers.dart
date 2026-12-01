@@ -38,8 +38,7 @@ Poll decisionJsonToPoll(Map<String, dynamic> json) {
         ),
       );
     } else if (opt is Map) {
-      final rawText =
-          opt['text']?.toString() ?? opt['label']?.toString() ?? '';
+      final rawText = opt['text']?.toString() ?? opt['label']?.toString() ?? '';
       options.add(
         PollOption(
           id: opt['id']?.toString() ?? i.toString(),
@@ -67,16 +66,18 @@ Poll decisionJsonToPoll(Map<String, dynamic> json) {
             QuestionOption(id: j.toString(), optionText: o, displayOrder: j),
           );
         } else if (o is Map) {
-          qOpts.add(
-            QuestionOption.fromJson(Map<String, dynamic>.from(o)),
-          );
+          qOpts.add(QuestionOption.fromJson(Map<String, dynamic>.from(o)));
         }
       }
       questions.add(
         SurveyQuestion(
           id: q['id']?.toString() ?? 'q$i',
-          questionText: q['title']?.toString() ?? q['questionText']?.toString() ?? '',
-          questionType: q['type']?.toString() ?? q['questionType']?.toString() ?? 'single_choice',
+          questionText:
+              q['title']?.toString() ?? q['questionText']?.toString() ?? '',
+          questionType:
+              q['type']?.toString() ??
+              q['questionType']?.toString() ??
+              'single_choice',
           required: q['required'] as bool? ?? true,
           displayOrder: i,
           config: <String, dynamic>{
@@ -115,8 +116,9 @@ Poll decisionJsonToPoll(Map<String, dynamic> json) {
     questions: questions,
     tags: tags,
     endAt: json['closesAt']?.toString() ?? json['end_at']?.toString(),
-    referendumQuestion:
-        kind == 'referendum' && desc != null && desc.isNotEmpty ? desc : null,
+    referendumQuestion: kind == 'referendum' && desc != null && desc.isNotEmpty
+        ? desc
+        : null,
     referendumThreshold: json['threshold'] != null
         ? (json['threshold'] as num).toDouble()
         : null,
@@ -126,4 +128,3 @@ Poll decisionJsonToPoll(Map<String, dynamic> json) {
     participationStatus: json['status']?.toString(),
   );
 }
-

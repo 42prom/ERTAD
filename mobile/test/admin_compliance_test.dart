@@ -172,21 +172,24 @@ void main() {
       }
     });
 
-    test('Bottom navigation has only V1 member tabs (Status, Messages, Home, Tasks, Polls)', () async {
-      final dockFile = File('lib/core/shell/floating_bottom_dock.dart');
-      final content = await dockFile.readAsString();
+    test(
+      'Bottom navigation has only V1 member tabs (Status, Messages, Home, Tasks, Polls)',
+      () async {
+        final dockFile = File('lib/core/shell/floating_bottom_dock.dart');
+        final content = await dockFile.readAsString();
 
-      // V1 5-tab member navigation has no wallet, XP/leaderboard, or administration destination.
-      expect(content.contains('nav_status'), isTrue);
-      expect(content.contains('nav_messages'), isTrue);
-      expect(content.contains('nav_home'), isTrue);
-      expect(content.contains('nav_tasks'), isTrue);
-      expect(content.contains('nav_polls'), isTrue);
-      expect(content.contains('nav_wallet'), isFalse);
-      expect(content.contains('nav_xp'), isFalse);
-      expect(content.toLowerCase().contains('leaderboard'), isFalse);
-      expect(content.toLowerCase().contains('admin'), isFalse);
-      expect(content.contains('Dashboard'), isFalse);
-    });
+        // V1 5-tab member navigation has no wallet, XP/leaderboard, or administration destination.
+        expect(content.contains('nav_status'), isTrue);
+        expect(content.contains('nav_messages'), isTrue);
+        expect(content.contains('nav_home'), isTrue);
+        expect(content.contains('nav_tasks'), isTrue);
+        expect(content.contains('nav_polls'), isTrue);
+        expect(content.contains('nav_wallet'), isFalse);
+        expect(content.contains('nav_xp'), isFalse);
+        expect(content.toLowerCase().contains('leaderboard'), isFalse);
+        expect(content.toLowerCase().contains('admin'), isFalse);
+        expect(content.contains('Dashboard'), isFalse);
+      },
+    );
   });
 }

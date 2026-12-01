@@ -81,7 +81,8 @@ class HelpScreen extends StatelessWidget {
                   subtitle: shellTr(
                     context,
                     'help_ask_group_desc',
-                    fallback: 'Open Messages to contact your coordinator or group',
+                    fallback:
+                        'Open Messages to contact your coordinator or group',
                   ),
                   tone: ErtadTone.primary,
                   onTap: () {
@@ -272,9 +273,9 @@ class _FaqItemState extends State<_FaqItem> {
                 Expanded(
                   child: Text(
                     widget.question,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontSize: 14,
-                    ),
+                    style: Theme.of(
+                      context,
+                    ).textTheme.titleMedium?.copyWith(fontSize: 14),
                   ),
                 ),
                 Icon(
@@ -289,9 +290,9 @@ class _FaqItemState extends State<_FaqItem> {
               const SizedBox(height: 10),
               Text(
                 widget.answer,
-                style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                  height: 1.5,
-                ),
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(height: 1.5),
               ),
             ],
           ],

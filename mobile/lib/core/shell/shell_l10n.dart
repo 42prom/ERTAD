@@ -92,7 +92,8 @@ const Map<String, String> _kaShellExtras = <String, String>{
   'profile_share_invite': 'გაზიარება',
   'profile_open_privacy': 'კონფიდენციალურობა და პროფილის რედაქტირება',
   'profile_groups_section': 'ორგანიზაცია და ჯგუფი',
-  'signin_subtitle': 'შედი Google-ით, შემდეგ გაიარე eID ბიომეტრიული ვერიფიკაცია სრული მონაწილეობისთვის.',
+  'signin_subtitle':
+      'შედი Google-ით, შემდეგ გაიარე eID ბიომეტრიული ვერიფიკაცია სრული მონაწილეობისთვის.',
   'signin_with_google': 'Google-ით შესვლა',
   'signin_google_success': 'Google-ით შესვლა წარმატებით დასრულდა',
   'signin_quick_dev': 'სწრაფი შესვლა (ტესტი)',
@@ -433,7 +434,8 @@ const Map<String, String> _enShellExtras = <String, String>{
   'm4_google_scoped_badge':
       'Google scoped · eID biometric verification pending',
   'm4_start_biometric': 'Start eID biometric verification',
-  'offline_queued_notice': 'Offline — saved to queue and will send automatically once connected.',
+  'offline_queued_notice':
+      'Offline — saved to queue and will send automatically once connected.',
   'profile_anonymous_member': 'Anonymous member',
   'profile_verified_status': 'Verified · eID biometrics',
   'profile_unverified_status': 'Biometric verification required',
@@ -497,7 +499,8 @@ const Map<String, String> _enShellExtras = <String, String>{
   'profile_share_invite': 'Share',
   'profile_open_privacy': 'Privacy & profile settings',
   'profile_groups_section': 'Organization & Group',
-  'signin_subtitle': 'Sign in with Google, then verify your eID biometrics for full voting and participation.',
+  'signin_subtitle':
+      'Sign in with Google, then verify your eID biometrics for full voting and participation.',
   'signin_with_google': 'Continue with Google',
   'signin_google_success': 'Signed in with Google',
   'signin_quick_dev': 'Quick Login (Dev)',

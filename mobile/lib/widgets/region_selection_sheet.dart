@@ -13,8 +13,18 @@ final List<Region> kGeorgianRegions = <Region>[
   Region(id: 'GE-AJ', code: 'GE-AJ', nameEn: 'Adjara', nameKa: 'აჭარა'),
   Region(id: 'GE-IM', code: 'GE-IM', nameEn: 'Imereti', nameKa: 'იმერეთი'),
   Region(id: 'GE-KA', code: 'GE-KA', nameEn: 'Kakheti', nameKa: 'კახეთი'),
-  Region(id: 'GE-KK', code: 'GE-KK', nameEn: 'Kvemo Kartli', nameKa: 'ქვემო ქართლი'),
-  Region(id: 'GE-SK', code: 'GE-SK', nameEn: 'Shida Kartli', nameKa: 'შიდა ქართლი'),
+  Region(
+    id: 'GE-KK',
+    code: 'GE-KK',
+    nameEn: 'Kvemo Kartli',
+    nameKa: 'ქვემო ქართლი',
+  ),
+  Region(
+    id: 'GE-SK',
+    code: 'GE-SK',
+    nameEn: 'Shida Kartli',
+    nameKa: 'შიდა ქართლი',
+  ),
   Region(
     id: 'GE-SZ',
     code: 'GE-SZ',
@@ -22,8 +32,18 @@ final List<Region> kGeorgianRegions = <Region>[
     nameKa: 'სამეგრელო-ზემო სვანეთი',
   ),
   Region(id: 'GE-GU', code: 'GE-GU', nameEn: 'Guria', nameKa: 'გურია'),
-  Region(id: 'GE-SJ', code: 'GE-SJ', nameEn: 'Samtskhe-Javakheti', nameKa: 'სამცხე-ჯავახეთი'),
-  Region(id: 'GE-MM', code: 'GE-MM', nameEn: 'Mtskheta-Mtianeti', nameKa: 'მცხეთა-მთიანეთი'),
+  Region(
+    id: 'GE-SJ',
+    code: 'GE-SJ',
+    nameEn: 'Samtskhe-Javakheti',
+    nameKa: 'სამცხე-ჯავახეთი',
+  ),
+  Region(
+    id: 'GE-MM',
+    code: 'GE-MM',
+    nameEn: 'Mtskheta-Mtianeti',
+    nameKa: 'მცხეთა-მთიანეთი',
+  ),
   Region(
     id: 'GE-RL',
     code: 'GE-RL',
@@ -46,11 +66,7 @@ class RegionSelectionSheet extends StatefulWidget {
   final IApiService? apiService;
   final String? selectedCode;
 
-  const RegionSelectionSheet({
-    super.key,
-    this.apiService,
-    this.selectedCode,
-  });
+  const RegionSelectionSheet({super.key, this.apiService, this.selectedCode});
 
   @override
   State<RegionSelectionSheet> createState() => _RegionSelectionSheetState();
@@ -79,11 +95,13 @@ class _RegionSelectionSheetState extends State<RegionSelectionSheet> {
       if (query.isEmpty) {
         _filteredRegions = kGeorgianRegions;
       } else {
-        _filteredRegions = kGeorgianRegions.where((r) {
-          return r.nameKa.toLowerCase().contains(query) ||
-              r.nameEn.toLowerCase().contains(query) ||
-              r.code.toLowerCase().contains(query);
-        }).toList(growable: false);
+        _filteredRegions = kGeorgianRegions
+            .where((r) {
+              return r.nameKa.toLowerCase().contains(query) ||
+                  r.nameEn.toLowerCase().contains(query) ||
+                  r.code.toLowerCase().contains(query);
+            })
+            .toList(growable: false);
       }
     });
   }
@@ -179,8 +197,9 @@ class _RegionSelectionSheetState extends State<RegionSelectionSheet> {
                               ),
                               Text(
                                 region.nameEn,
-                                style: Theme.of(context).textTheme.bodySmall
-                                    ?.copyWith(color: p.muted),
+                                style: Theme.of(
+                                  context,
+                                ).textTheme.bodySmall?.copyWith(color: p.muted),
                               ),
                             ],
                           ),

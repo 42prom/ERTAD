@@ -68,13 +68,15 @@ class _MessagesTabScreenState extends ConsumerState<MessagesTabScreen> {
       organizationId: orgId,
     );
     if (created != null && mounted) {
-      ref.read(ertadFeedbackProvider.notifier).showSuccess(
-        shellTr(
-          context,
-          'mgr_channel_created_ok',
-          fallback: 'Channel created',
-        ),
-      );
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showSuccess(
+            shellTr(
+              context,
+              'mgr_channel_created_ok',
+              fallback: 'Channel created',
+            ),
+          );
       await ref.read(shellSessionProvider.notifier).refreshWorkspace();
       if (!mounted) return;
       if (created['id'] != null) {
@@ -114,14 +116,16 @@ class _MessagesTabScreenState extends ConsumerState<MessagesTabScreen> {
       ),
     ];
 
-    final filteredChannels = session.liveChannels.where((ch) {
-      final kind = (ch['kind']?.toString() ?? 'group').toLowerCase();
-      return switch (_selectedCategory) {
-        1 => kind == 'global' || kind == 'group' || kind == 'task',
-        2 => kind == 'direct',
-        _ => false,
-      };
-    }).toList(growable: false);
+    final filteredChannels = session.liveChannels
+        .where((ch) {
+          final kind = (ch['kind']?.toString() ?? 'group').toLowerCase();
+          return switch (_selectedCategory) {
+            1 => kind == 'global' || kind == 'group' || kind == 'task',
+            2 => kind == 'direct',
+            _ => false,
+          };
+        })
+        .toList(growable: false);
 
     return ErtadTabScrollView(
       controller: controller,
@@ -129,19 +133,24 @@ class _MessagesTabScreenState extends ConsumerState<MessagesTabScreen> {
         await ref.read(shellSessionProvider.notifier).refreshWorkspace();
         if (!context.mounted) return;
         if (ref.read(shellSessionProvider).isOffline) {
-          ref.read(ertadFeedbackProvider.notifier).showWarning(
-            shellTr(
-              context,
-              'session_check_unavailable',
-              fallback: 'Connection unavailable. Pull down to retry syncing.',
-            ),
-          );
+          ref
+              .read(ertadFeedbackProvider.notifier)
+              .showWarning(
+                shellTr(
+                  context,
+                  'session_check_unavailable',
+                  fallback:
+                      'Connection unavailable. Pull down to retry syncing.',
+                ),
+              );
         }
       },
       children: [
         ErtadCategoryBar(
           items: categories
-              .map((c) => ErtadCategoryItem(label: c.label, badgeCount: c.unread))
+              .map(
+                (c) => ErtadCategoryItem(label: c.label, badgeCount: c.unread),
+              )
               .toList(growable: false),
           selectedIndex: _selectedCategory,
           onSelected: (i) => setState(() => _selectedCategory = i),
@@ -339,34 +348,33 @@ class _MessagesTabScreenState extends ConsumerState<MessagesTabScreen> {
     final lastMsg = ch['lastMessage'];
     final pinned = ch['pinnedMessage'];
 
-    final String? preview = lastMsg is Map &&
-            (lastMsg['body']?.toString() ?? '').trim().isNotEmpty
+    final String? preview =
+        lastMsg is Map && (lastMsg['body']?.toString() ?? '').trim().isNotEmpty
         ? lastMsg['body'].toString()
         : (pinned is Map ? pinned['body']?.toString() : null);
 
-    final (IconData icon, String? badgeLabel, ErtadTone badgeTone) =
-        switch (kind) {
-          'global' => (
-            Icons.campaign_rounded,
-            shellTr(context, 'msg_kind_global', fallback: 'Global'),
-            ErtadTone.primary,
-          ),
-          'task' => (
-            Icons.assignment_rounded,
-            shellTr(context, 'msg_kind_task', fallback: 'Task'),
-            ErtadTone.secondary,
-          ),
-          'direct' => (
-            Icons.lock_outline_rounded,
-            null,
-            ErtadTone.primary,
-          ),
-          _ => (
-            Icons.forum_rounded,
-            shellTr(context, 'msg_kind_group', fallback: 'Group'),
-            ErtadTone.neutral,
-          ),
-        };
+    final (
+      IconData icon,
+      String? badgeLabel,
+      ErtadTone badgeTone,
+    ) = switch (kind) {
+      'global' => (
+        Icons.campaign_rounded,
+        shellTr(context, 'msg_kind_global', fallback: 'Global'),
+        ErtadTone.primary,
+      ),
+      'task' => (
+        Icons.assignment_rounded,
+        shellTr(context, 'msg_kind_task', fallback: 'Task'),
+        ErtadTone.secondary,
+      ),
+      'direct' => (Icons.lock_outline_rounded, null, ErtadTone.primary),
+      _ => (
+        Icons.forum_rounded,
+        shellTr(context, 'msg_kind_group', fallback: 'Group'),
+        ErtadTone.neutral,
+      ),
+    };
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -461,10 +469,7 @@ class _MessagesTabScreenState extends ConsumerState<MessagesTabScreen> {
             ),
             if (unreadCount > 0 && !isMuted) ...[
               const SizedBox(width: 8),
-              ErtadStatusPill(
-                label: '$unreadCount',
-                tone: ErtadTone.primary,
-              ),
+              ErtadStatusPill(label: '$unreadCount', tone: ErtadTone.primary),
             ] else
               Icon(Icons.chevron_right_rounded, color: p.muted),
           ],

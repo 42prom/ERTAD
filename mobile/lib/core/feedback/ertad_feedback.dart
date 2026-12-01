@@ -55,10 +55,7 @@ class ErtadFeedbackNotifier extends StateNotifier<List<ErtadFeedbackMessage>> {
       onAction: onAction,
       diagnosticCode: diagnosticCode,
     );
-    state = <ErtadFeedbackMessage>[
-      ...state.take(1),
-      entry,
-    ];
+    state = <ErtadFeedbackMessage>[...state.take(1), entry];
     _timers[id]?.cancel();
     _timers[id] = Timer(duration, () => dismiss(id));
   }
@@ -175,7 +172,9 @@ class ErtadErrorMapper {
       return MappedMobileError(
         message: error.message.isNotEmpty
             ? error.message
-            : (georgian ? 'მოთხოვნა ვერ შესრულდა.' : 'Request could not complete.'),
+            : (georgian
+                  ? 'მოთხოვნა ვერ შესრულდა.'
+                  : 'Request could not complete.'),
         diagnosticCode: 'ERT-${code ?? 'ERR'}-${error.code}',
       );
     }
@@ -259,10 +258,7 @@ class _FeedbackToastCard extends StatelessWidget {
   final ErtadFeedbackMessage item;
   final VoidCallback onDismiss;
 
-  const _FeedbackToastCard({
-    required this.item,
-    required this.onDismiss,
-  });
+  const _FeedbackToastCard({required this.item, required this.onDismiss});
 
   @override
   Widget build(BuildContext context) {
@@ -395,9 +391,9 @@ Future<bool> showErtadConfirmDialog(
       content: Text(
         message,
         textAlign: TextAlign.center,
-        style: Theme.of(dialogContext).textTheme.bodyMedium?.copyWith(
-          color: p.muted,
-        ),
+        style: Theme.of(
+          dialogContext,
+        ).textTheme.bodyMedium?.copyWith(color: p.muted),
       ),
       actionsAlignment: MainAxisAlignment.end,
       actions: [
@@ -508,4 +504,3 @@ class ErtadCrashBoundaryCard extends StatelessWidget {
         : Directionality(textDirection: ui.TextDirection.ltr, child: card);
   }
 }
-

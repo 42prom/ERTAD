@@ -269,8 +269,7 @@ class _CreateTaskSheetState extends ConsumerState<_CreateTaskSheet> {
                             value: _deadlineDays,
                             min: 1,
                             max: 60,
-                            onChanged: (v) =>
-                                setState(() => _deadlineDays = v),
+                            onChanged: (v) => setState(() => _deadlineDays = v),
                           ),
                         ),
                       ],

@@ -63,11 +63,7 @@ class _ConfirmVoteScreenState extends State<ConfirmVoteScreen> {
           'stepup_body',
           fallback: 'Confirm your session to submit this vote?',
         ),
-        confirmLabel: shellTr(
-          context,
-          'stepup_confirm',
-          fallback: 'Confirm',
-        ),
+        confirmLabel: shellTr(context, 'stepup_confirm', fallback: 'Confirm'),
         run: (key) {
           usedKey = key;
           return api.voteDecision(

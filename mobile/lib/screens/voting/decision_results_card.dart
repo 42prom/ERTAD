@@ -37,8 +37,13 @@ class VoteReceiptStore {
     if (serverDigest.isNotEmpty) {
       return serverDigest.toUpperCase();
     }
-    final seed = 'ertad-receipt-v1:$decisionId:${idempotencyKey ?? DateTime.now().toIso8601String()}';
-    return sha256.convert(utf8.encode(seed)).toString().substring(0, 16).toUpperCase();
+    final seed =
+        'ertad-receipt-v1:$decisionId:${idempotencyKey ?? DateTime.now().toIso8601String()}';
+    return sha256
+        .convert(utf8.encode(seed))
+        .toString()
+        .substring(0, 16)
+        .toUpperCase();
   }
 
   static Future<String> saveReceipt({
@@ -392,13 +397,15 @@ class _DecisionResultsCardState extends ConsumerState<DecisionResultsCard> {
                 onPressed: () {
                   HapticFeedback.lightImpact();
                   Clipboard.setData(ClipboardData(text: formatted));
-                  ref.read(ertadFeedbackProvider.notifier).showSuccess(
-                    shellTr(
-                      context,
-                      'vote_receipt_copied',
-                      fallback: 'Verification code copied',
-                    ),
-                  );
+                  ref
+                      .read(ertadFeedbackProvider.notifier)
+                      .showSuccess(
+                        shellTr(
+                          context,
+                          'vote_receipt_copied',
+                          fallback: 'Verification code copied',
+                        ),
+                      );
                 },
                 icon: Icon(
                   Icons.copy_rounded,
@@ -468,9 +475,9 @@ class _DecisionResultsCardState extends ConsumerState<DecisionResultsCard> {
                     'vote_receipt_title',
                     fallback: 'Vote Recorded',
                   ),
-                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                    fontWeight: FontWeight.w800,
-                  ),
+                  style: Theme.of(
+                    context,
+                  ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w800),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 6),
@@ -576,7 +583,9 @@ class _DecisionResultsCardState extends ConsumerState<DecisionResultsCard> {
                       children: _rows.map((row) {
                         final label = row['label']?.toString() ?? '';
                         final votes = (row['votes'] as num?)?.toInt() ?? 0;
-                        final ratio = _totalVotes > 0 ? votes / _totalVotes : 0.0;
+                        final ratio = _totalVotes > 0
+                            ? votes / _totalVotes
+                            : 0.0;
                         final pct = (ratio * 100).round();
                         final isLeader = votes > 0 && votes == maxVotes;
 
@@ -645,11 +654,14 @@ class _DecisionResultsCardState extends ConsumerState<DecisionResultsCard> {
               ] else if (_surveyQuestions.isNotEmpty) ...[
                 ..._surveyQuestions.map((q) {
                   final qTitle =
-                      q['title']?.toString() ?? q['questionText']?.toString() ?? '';
-                  final opts = ((q['results'] ?? q['options']) as List? ?? const [])
-                      .whereType<Map>()
-                      .map((e) => Map<String, dynamic>.from(e))
-                      .toList();
+                      q['title']?.toString() ??
+                      q['questionText']?.toString() ??
+                      '';
+                  final opts =
+                      ((q['results'] ?? q['options']) as List? ?? const [])
+                          .whereType<Map>()
+                          .map((e) => Map<String, dynamic>.from(e))
+                          .toList();
                   final answered = (q['answered'] as num?)?.toInt();
                   final average = q['average'];
                   final texts = (q['texts'] as List? ?? const [])
@@ -658,7 +670,8 @@ class _DecisionResultsCardState extends ConsumerState<DecisionResultsCard> {
                       .toList();
                   final qSum = opts.fold<int>(
                     0,
-                    (acc, o) => acc + ((o['count'] ?? o['votes'] ?? 0) as num).toInt(),
+                    (acc, o) =>
+                        acc + ((o['count'] ?? o['votes'] ?? 0) as num).toInt(),
                   );
                   final denom = qSum > 0 ? qSum : (answered ?? 0);
                   return Padding(
@@ -668,9 +681,8 @@ class _DecisionResultsCardState extends ConsumerState<DecisionResultsCard> {
                       children: [
                         Text(
                           qTitle,
-                          style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                            fontWeight: FontWeight.w700,
-                          ),
+                          style: Theme.of(context).textTheme.titleSmall
+                              ?.copyWith(fontWeight: FontWeight.w700),
                         ),
                         if (answered != null || average != null) ...[
                           const SizedBox(height: 4),
@@ -681,17 +693,19 @@ class _DecisionResultsCardState extends ConsumerState<DecisionResultsCard> {
                               if (average != null)
                                 '${shellTr(context, 'survey_average_label', fallback: 'Average')}: $average',
                             ].join(' · '),
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                              color: p.muted,
-                            ),
+                            style: Theme.of(
+                              context,
+                            ).textTheme.bodySmall?.copyWith(color: p.muted),
                           ),
                         ],
                         const SizedBox(height: 8),
                         ...opts.map((o) {
                           final oLabel =
-                              o['label']?.toString() ?? o['text']?.toString() ?? '';
-                          final count =
-                              ((o['count'] ?? o['votes'] ?? 0) as num).toInt();
+                              o['label']?.toString() ??
+                              o['text']?.toString() ??
+                              '';
+                          final count = ((o['count'] ?? o['votes'] ?? 0) as num)
+                              .toInt();
                           final ratio = denom > 0 ? count / denom : 0.0;
                           final pct = (ratio * 100).round();
                           return Padding(
@@ -704,7 +718,9 @@ class _DecisionResultsCardState extends ConsumerState<DecisionResultsCard> {
                                     Expanded(
                                       child: Text(
                                         oLabel,
-                                        style: Theme.of(context).textTheme.bodySmall,
+                                        style: Theme.of(
+                                          context,
+                                        ).textTheme.bodySmall,
                                       ),
                                     ),
                                     Text(
@@ -712,7 +728,9 @@ class _DecisionResultsCardState extends ConsumerState<DecisionResultsCard> {
                                       style: Theme.of(context)
                                           .textTheme
                                           .labelSmall
-                                          ?.copyWith(fontWeight: FontWeight.w700),
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.w700,
+                                          ),
                                     ),
                                   ],
                                 ),

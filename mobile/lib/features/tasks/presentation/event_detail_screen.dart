@@ -66,10 +66,12 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
 
   Future<void> _loadDetail() async {
     try {
-      final res = await ref.read(mobileApiClientProvider).fetchEventDetail(
-        organizationId: widget.organizationId,
-        eventId: _eventId,
-      );
+      final res = await ref
+          .read(mobileApiClientProvider)
+          .fetchEventDetail(
+            organizationId: widget.organizationId,
+            eventId: _eventId,
+          );
       if (!mounted) return;
       setState(() {
         _event = res;
@@ -108,24 +110,25 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
             idempotencyKey: api.newIdempotencyKey(),
             kind: 'event_rsvp',
             organizationId: widget.organizationId,
-            payload: <String, dynamic>{
-              'eventId': _eventId,
-              'action': action,
-            },
+            payload: <String, dynamic>{'eventId': _eventId, 'action': action},
             createdAtIso: DateTime.now().toUtc().toIso8601String(),
           ),
         );
-        await ref.read(shellSessionProvider.notifier).refreshOfflineQueueCount();
+        await ref
+            .read(shellSessionProvider.notifier)
+            .refreshOfflineQueueCount();
         if (!mounted) return;
         setState(() => _mutating = false);
-        ref.read(ertadFeedbackProvider.notifier).showWarning(
-          shellTr(
-            context,
-            'offline_queued_notice',
-            fallback:
-                'Offline — saved to queue and will send automatically once connected.',
-          ),
-        );
+        ref
+            .read(ertadFeedbackProvider.notifier)
+            .showWarning(
+              shellTr(
+                context,
+                'offline_queued_notice',
+                fallback:
+                    'Offline — saved to queue and will send automatically once connected.',
+              ),
+            );
         return;
       }
       setState(() => _mutating = false);
@@ -193,280 +196,304 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
                           ),
                           children: [
                             ErtadSurfaceCard(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 6,
-                              children: [
-                                if (datePreview.isNotEmpty)
-                                  ErtadStatusPill(
-                                    icon: Icons.schedule_rounded,
-                                    label: datePreview,
-                                    tone: ErtadTone.primary,
-                                  ),
-                                ErtadStatusPill(
-                                  icon: Icons.people_outline_rounded,
-                                  label: cap != null
-                                      ? '$going / $cap ${shellTr(context, 'event_spots', fallback: 'spots')}'
-                                      : '$going ${shellTr(context, 'event_going_words', fallback: 'going')}',
-                                  tone: ErtadTone.secondary,
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 12),
-                            Text(
-                              title,
-                              style: Theme.of(context).textTheme.titleLarge,
-                            ),
-                            if (location.isNotEmpty) ...[
-                              const SizedBox(height: 6),
-                              Row(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Icon(
-                                    Icons.place_outlined,
-                                    size: 16,
-                                    color: p.muted,
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    children: [
+                                      if (datePreview.isNotEmpty)
+                                        ErtadStatusPill(
+                                          icon: Icons.schedule_rounded,
+                                          label: datePreview,
+                                          tone: ErtadTone.primary,
+                                        ),
+                                      ErtadStatusPill(
+                                        icon: Icons.people_outline_rounded,
+                                        label: cap != null
+                                            ? '$going / $cap ${shellTr(context, 'event_spots', fallback: 'spots')}'
+                                            : '$going ${shellTr(context, 'event_going_words', fallback: 'going')}',
+                                        tone: ErtadTone.secondary,
+                                      ),
+                                    ],
                                   ),
-                                  const SizedBox(width: 4),
-                                  Expanded(
-                                    child: Text(
-                                      location,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall
-                                          ?.copyWith(color: p.primary),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    title,
+                                    style: Theme.of(
+                                      context,
+                                    ).textTheme.titleLarge,
+                                  ),
+                                  if (location.isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          Icons.place_outlined,
+                                          size: 16,
+                                          color: p.muted,
+                                        ),
+                                        const SizedBox(width: 4),
+                                        Expanded(
+                                          child: Text(
+                                            location,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall
+                                                ?.copyWith(color: p.primary),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                  ),
+                                  ],
+                                  if (description.isNotEmpty) ...[
+                                    const SizedBox(height: 10),
+                                    Text(
+                                      description,
+                                      style: Theme.of(
+                                        context,
+                                      ).textTheme.bodyMedium,
+                                    ),
+                                  ],
                                 ],
                               ),
-                            ],
-                            if (description.isNotEmpty) ...[
-                              const SizedBox(height: 10),
-                              Text(
-                                description,
-                                style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                            if (rsvpStatus == 'going' &&
+                                checkinCode.isNotEmpty) ...[
+                              const SizedBox(height: 14),
+                              ErtadSurfaceCard(
+                                backgroundColor: p.primarySoft,
+                                borderColor: p.primary.withValues(alpha: 0.35),
+                                child: Column(
+                                  children: [
+                                    Row(
+                                      children: [
+                                        Icon(
+                                          Icons.qr_code_2_rounded,
+                                          color: p.primary,
+                                          size: 28,
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Expanded(
+                                          child: Text(
+                                            shellTr(
+                                              context,
+                                              'event_checkin_pass',
+                                              fallback: 'Check-in pass code',
+                                            ),
+                                            style: Theme.of(
+                                              context,
+                                            ).textTheme.titleMedium,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 10),
+                                    Container(
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 14,
+                                        vertical: 12,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: p.surface,
+                                        borderRadius: BorderRadius.circular(14),
+                                        border: Border.all(color: p.hairline),
+                                      ),
+                                      child: SelectableText(
+                                        checkinCode,
+                                        textAlign: TextAlign.center,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .headlineSmall
+                                            ?.copyWith(
+                                              fontFamily: 'monospace',
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 2.2,
+                                            ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    OutlinedButton.icon(
+                                      onPressed: () {
+                                        Clipboard.setData(
+                                          ClipboardData(text: checkinCode),
+                                        );
+                                        ref
+                                            .read(
+                                              ertadFeedbackProvider.notifier,
+                                            )
+                                            .showSuccess(
+                                              shellTr(
+                                                context,
+                                                'event_code_copied',
+                                                fallback:
+                                                    'Check-in code copied',
+                                              ),
+                                            );
+                                      },
+                                      icon: const Icon(
+                                        Icons.copy_rounded,
+                                        size: 17,
+                                      ),
+                                      label: Text(
+                                        shellTr(
+                                          context,
+                                          'event_copy_code',
+                                          fallback: 'Copy code',
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ],
-                          ],
-                        ),
-                      ),
-                      if (rsvpStatus == 'going' && checkinCode.isNotEmpty) ...[
-                        const SizedBox(height: 14),
-                        ErtadSurfaceCard(
-                          backgroundColor: p.primarySoft,
-                          borderColor: p.primary.withValues(alpha: 0.35),
-                          child: Column(
-                            children: [
-                              Row(
-                                children: [
-                                  Icon(
-                                    Icons.qr_code_2_rounded,
-                                    color: p.primary,
-                                    size: 28,
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Text(
+                            const SizedBox(height: 16),
+                            if (rsvpStatus != 'checked_in')
+                              SizedBox(
+                                width: double.infinity,
+                                child: isGoing
+                                    ? OutlinedButton.icon(
+                                        onPressed: _mutating
+                                            ? null
+                                            : () => _toggleRsvp('cancel'),
+                                        style: OutlinedButton.styleFrom(
+                                          minimumSize: const Size(48, 48),
+                                        ),
+                                        icon: const Icon(Icons.close_rounded),
+                                        label: Text(
+                                          shellTr(
+                                            context,
+                                            'event_rsvp_cancel',
+                                            fallback: 'Cancel RSVP',
+                                          ),
+                                        ),
+                                      )
+                                    : FilledButton.icon(
+                                        onPressed: _mutating
+                                            ? null
+                                            : () => _toggleRsvp('rsvp'),
+                                        style: FilledButton.styleFrom(
+                                          minimumSize: const Size(48, 48),
+                                        ),
+                                        icon: const Icon(
+                                          Icons.event_available_rounded,
+                                        ),
+                                        label: Text(
+                                          shellTr(
+                                            context,
+                                            'event_rsvp_going',
+                                            fallback: 'Going (RSVP)',
+                                          ),
+                                        ),
+                                      ),
+                              ),
+                            if (_event['canManage'] == true ||
+                                ref
+                                    .watch(shellSessionProvider)
+                                    .isGroupManager) ...[
+                              const SizedBox(height: 16),
+                              ErtadSurfaceCard(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
                                       shellTr(
                                         context,
-                                        'event_checkin_pass',
-                                        fallback: 'Check-in pass code',
+                                        'mgr_event_checkin_title',
+                                        fallback: 'Check-in participant',
                                       ),
                                       style: Theme.of(
                                         context,
                                       ).textTheme.titleMedium,
                                     ),
-                                  ),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 12,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: p.surface,
-                                  borderRadius: BorderRadius.circular(14),
-                                  border: Border.all(color: p.hairline),
-                                ),
-                                child: SelectableText(
-                                  checkinCode,
-                                  textAlign: TextAlign.center,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .headlineSmall
-                                      ?.copyWith(
-                                        fontFamily: 'monospace',
-                                        fontWeight: FontWeight.w800,
-                                        letterSpacing: 2.2,
-                                      ),
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              OutlinedButton.icon(
-                                onPressed: () {
-                                  Clipboard.setData(
-                                    ClipboardData(text: checkinCode),
-                                  );
-                                  ref
-                                      .read(ertadFeedbackProvider.notifier)
-                                      .showSuccess(
-                                        shellTr(
+                                    const SizedBox(height: 8),
+                                    TextField(
+                                      controller: _checkinController,
+                                      textCapitalization:
+                                          TextCapitalization.characters,
+                                      decoration: InputDecoration(
+                                        hintText: shellTr(
                                           context,
-                                          'event_code_copied',
-                                          fallback: 'Check-in code copied',
+                                          'mgr_event_checkin_hint',
+                                          fallback: '12-char check-in code',
                                         ),
-                                      );
-                                },
-                                icon: const Icon(Icons.copy_rounded, size: 17),
-                                label: Text(
-                                  shellTr(
-                                    context,
-                                    'event_copy_code',
-                                    fallback: 'Copy code',
-                                  ),
+                                      ),
+                                    ),
+                                    const SizedBox(height: 10),
+                                    SizedBox(
+                                      width: double.infinity,
+                                      child: FilledButton.icon(
+                                        onPressed: _mutating
+                                            ? null
+                                            : () async {
+                                                final code = _checkinController
+                                                    .text
+                                                    .trim();
+                                                if (code.length < 6) return;
+                                                setState(
+                                                  () => _mutating = true,
+                                                );
+                                                try {
+                                                  await ref
+                                                      .read(
+                                                        mobileApiClientProvider,
+                                                      )
+                                                      .checkinEvent(
+                                                        organizationId: widget
+                                                            .organizationId,
+                                                        eventId: _eventId,
+                                                        checkinCode: code,
+                                                      );
+                                                  if (!context.mounted) return;
+                                                  _checkinController.clear();
+                                                  setState(
+                                                    () => _mutating = false,
+                                                  );
+                                                  ref
+                                                      .read(
+                                                        ertadFeedbackProvider
+                                                            .notifier,
+                                                      )
+                                                      .showSuccess(
+                                                        shellTr(
+                                                          context,
+                                                          'mgr_event_checkin_ok',
+                                                          fallback:
+                                                              'Participant checked in',
+                                                        ),
+                                                      );
+                                                  await _loadDetail();
+                                                } catch (err) {
+                                                  if (!context.mounted) return;
+                                                  setState(
+                                                    () => _mutating = false,
+                                                  );
+                                                  ref
+                                                      .read(
+                                                        ertadFeedbackProvider
+                                                            .notifier,
+                                                      )
+                                                      .showError(err);
+                                                }
+                                              },
+                                        icon: const Icon(Icons.qr_code_scanner),
+                                        label: Text(
+                                          shellTr(
+                                            context,
+                                            'mgr_event_checkin_btn',
+                                            fallback: 'Verify check-in',
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
                             ],
-                          ),
+                          ],
                         ),
-                      ],
-                      const SizedBox(height: 16),
-                      if (rsvpStatus != 'checked_in')
-                        SizedBox(
-                          width: double.infinity,
-                          child: isGoing
-                              ? OutlinedButton.icon(
-                                  onPressed: _mutating
-                                      ? null
-                                      : () => _toggleRsvp('cancel'),
-                                  style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size(48, 48),
-                                  ),
-                                  icon: const Icon(Icons.close_rounded),
-                                  label: Text(
-                                    shellTr(
-                                      context,
-                                      'event_rsvp_cancel',
-                                      fallback: 'Cancel RSVP',
-                                    ),
-                                  ),
-                                )
-                              : FilledButton.icon(
-                                  onPressed: _mutating
-                                      ? null
-                                      : () => _toggleRsvp('rsvp'),
-                                  style: FilledButton.styleFrom(
-                                    minimumSize: const Size(48, 48),
-                                  ),
-                                  icon: const Icon(
-                                    Icons.event_available_rounded,
-                                  ),
-                                  label: Text(
-                                    shellTr(
-                                      context,
-                                      'event_rsvp_going',
-                                      fallback: 'Going (RSVP)',
-                                    ),
-                                  ),
-                                ),
-                        ),
-                      if (_event['canManage'] == true ||
-                          ref.watch(shellSessionProvider).isGroupManager) ...[
-                        const SizedBox(height: 16),
-                        ErtadSurfaceCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                shellTr(
-                                  context,
-                                  'mgr_event_checkin_title',
-                                  fallback: 'Check-in participant',
-                                ),
-                                style: Theme.of(context).textTheme.titleMedium,
-                              ),
-                              const SizedBox(height: 8),
-                              TextField(
-                                controller: _checkinController,
-                                textCapitalization:
-                                    TextCapitalization.characters,
-                                decoration: InputDecoration(
-                                  hintText: shellTr(
-                                    context,
-                                    'mgr_event_checkin_hint',
-                                    fallback: '12-char check-in code',
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(height: 10),
-                              SizedBox(
-                                width: double.infinity,
-                                child: FilledButton.icon(
-                                  onPressed: _mutating
-                                      ? null
-                                      : () async {
-                                          final code = _checkinController.text
-                                              .trim();
-                                          if (code.length < 6) return;
-                                          setState(() => _mutating = true);
-                                          try {
-                                            await ref
-                                                .read(mobileApiClientProvider)
-                                                .checkinEvent(
-                                                  organizationId:
-                                                      widget.organizationId,
-                                                  eventId: _eventId,
-                                                  checkinCode: code,
-                                                );
-                                            if (!context.mounted) return;
-                                            _checkinController.clear();
-                                            setState(() => _mutating = false);
-                                            ref
-                                                .read(
-                                                  ertadFeedbackProvider
-                                                      .notifier,
-                                                )
-                                                .showSuccess(
-                                                  shellTr(
-                                                    context,
-                                                    'mgr_event_checkin_ok',
-                                                    fallback:
-                                                        'Participant checked in',
-                                                  ),
-                                                );
-                                            await _loadDetail();
-                                          } catch (err) {
-                                            if (!context.mounted) return;
-                                            setState(() => _mutating = false);
-                                            ref
-                                                .read(
-                                                  ertadFeedbackProvider
-                                                      .notifier,
-                                                )
-                                                .showError(err);
-                                          }
-                                        },
-                                  icon: const Icon(Icons.qr_code_scanner),
-                                  label: Text(
-                                    shellTr(
-                                      context,
-                                      'mgr_event_checkin_btn',
-                                      fallback: 'Verify check-in',
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
                 ),
               ],
             ),
@@ -476,4 +503,3 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
     );
   }
 }
-

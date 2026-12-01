@@ -104,9 +104,7 @@ class _IntroScreenState extends State<IntroScreen> {
                       ),
                       const SizedBox(height: 20),
                       Text(
-                        isKa
-                            ? '3 მარტივი ნაბიჯი'
-                            : '3 quick steps',
+                        isKa ? '3 მარტივი ნაბიჯი' : '3 quick steps',
                         textAlign: TextAlign.center,
                         style: Theme.of(context).textTheme.headlineSmall
                             ?.copyWith(fontWeight: FontWeight.w800),
@@ -138,7 +136,9 @@ class _IntroScreenState extends State<IntroScreen> {
                             _StepRow(
                               step: '2',
                               icon: Icons.nfc_rounded,
-                              title: isKa ? 'NFC ჩიპის წაკითხვა' : 'Tap NFC chip',
+                              title: isKa
+                                  ? 'NFC ჩიპის წაკითხვა'
+                                  : 'Tap NFC chip',
                               subtitle: isKa
                                   ? 'მიადე ID ბარათი ტელეფონის უკანა მხარეს'
                                   : 'Hold ID card against the back of your phone',

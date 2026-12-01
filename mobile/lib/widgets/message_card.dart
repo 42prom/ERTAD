@@ -135,7 +135,10 @@ class MessageCard extends StatelessWidget {
                         children: [
                           if (message.publishedAt != null)
                             Text(
-                              formatShellDateTime(context, message.publishedAt!),
+                              formatShellDateTime(
+                                context,
+                                message.publishedAt!,
+                              ),
                               style: theme.textTheme.labelSmall?.copyWith(
                                 color: Colors.grey.shade600,
                                 fontSize: 10,

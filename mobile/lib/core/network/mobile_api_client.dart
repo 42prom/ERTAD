@@ -68,9 +68,7 @@ class MobileApiClient {
     @visibleForTesting bool? allowDevStepUp,
   }) : _secureStorage =
            secureStorage ??
-           const FlutterSecureStorage(
-             aOptions: AndroidOptions(),
-           ),
+           const FlutterSecureStorage(aOptions: AndroidOptions()),
        _allowDevStepUp =
            allowDevStepUp ?? (!kReleaseMode && AppConfig.devWorkspace),
        _dio =
@@ -161,7 +159,13 @@ class MobileApiClient {
     throw MobileApiException(code: 'UNEXPECTED', message: error.toString());
   }
 
-  Future<({bool enabled, String? organizationId, List<MobileDevPersonaInfo> personas})>
+  Future<
+    ({
+      bool enabled,
+      String? organizationId,
+      List<MobileDevPersonaInfo> personas,
+    })
+  >
   fetchDevPersonas() async {
     try {
       final res = await _dio.get<Map<String, dynamic>>('/mobile/dev/personas');
@@ -171,7 +175,11 @@ class MobileApiClient {
         enabled: body['enabled'] == true,
         organizationId: body['organizationId'] as String?,
         personas: rawList
-            .map((e) => MobileDevPersonaInfo.fromJson(Map<String, dynamic>.from(e as Map)))
+            .map(
+              (e) => MobileDevPersonaInfo.fromJson(
+                Map<String, dynamic>.from(e as Map),
+              ),
+            )
             .toList(),
       );
     } catch (e) {
@@ -228,7 +236,9 @@ class MobileApiClient {
 
   Future<Map<String, dynamic>> fetchWorkspaceBootstrap() async {
     try {
-      final res = await _dio.get<Map<String, dynamic>>('/mobile/workspace/bootstrap');
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/mobile/workspace/bootstrap',
+      );
       return Map<String, dynamic>.from(res.data ?? const {});
     } catch (e) {
       _rethrow(e);
@@ -1475,7 +1485,9 @@ class MobileApiClient {
   /// Fetches shared Georgian geographic areas reference catalogue (`/mobile/territory/catalogue`).
   Future<Map<String, dynamic>> fetchTerritoryCatalogue() async {
     try {
-      final res = await _dio.get<Map<String, dynamic>>('/mobile/territory/catalogue');
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/mobile/territory/catalogue',
+      );
       return Map<String, dynamic>.from(res.data ?? const {});
     } catch (e) {
       _rethrow(e);
@@ -1559,4 +1571,3 @@ class MobileApiClient {
     }
   }
 }
-

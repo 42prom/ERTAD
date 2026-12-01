@@ -41,8 +41,9 @@ class ErtadAppShell extends ConsumerWidget {
       statusBarBrightness: p.isDark ? Brightness.dark : Brightness.light,
       systemNavigationBarColor: Colors.transparent,
       systemNavigationBarDividerColor: Colors.transparent,
-      systemNavigationBarIconBrightness:
-          p.isDark ? Brightness.light : Brightness.dark,
+      systemNavigationBarIconBrightness: p.isDark
+          ? Brightness.light
+          : Brightness.dark,
       systemNavigationBarContrastEnforced: false,
       systemStatusBarContrastEnforced: false,
     );
@@ -53,47 +54,47 @@ class ErtadAppShell extends ConsumerWidget {
         backgroundColor: p.background,
         extendBody: true,
         extendBodyBehindAppBar: true,
-      body: ErtadFeedbackOverlay(
-        child: Stack(
-          children: [
-            TweenAnimationBuilder<double>(
-              key: ValueKey<int>(idx),
-              tween: Tween<double>(begin: 0.94, end: 1.0),
-              duration: const Duration(milliseconds: 170),
-              curve: Curves.easeOutCubic,
-              builder: (context, value, child) {
-                return Opacity(
-                  opacity: value,
-                  child: Transform.translate(
-                    offset: Offset(0, (1.0 - value) * 48),
-                    child: child,
-                  ),
-                );
-              },
-              child: navigationShell,
-            ),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: AdaptiveHeader(title: titleForIndex(context, idx)),
-            ),
-          ],
+        body: ErtadFeedbackOverlay(
+          child: Stack(
+            children: [
+              TweenAnimationBuilder<double>(
+                key: ValueKey<int>(idx),
+                tween: Tween<double>(begin: 0.94, end: 1.0),
+                duration: const Duration(milliseconds: 170),
+                curve: Curves.easeOutCubic,
+                builder: (context, value, child) {
+                  return Opacity(
+                    opacity: value,
+                    child: Transform.translate(
+                      offset: Offset(0, (1.0 - value) * 48),
+                      child: child,
+                    ),
+                  );
+                },
+                child: navigationShell,
+              ),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: AdaptiveHeader(title: titleForIndex(context, idx)),
+              ),
+            ],
+          ),
         ),
-      ),
-      bottomNavigationBar: FloatingBottomDock(
-        currentIndex: idx,
-        messagesBadge: session.unreadMessagesCount + session.unreadInboxCount,
-        tasksBadge: session.openWorkCount + session.upcomingEvents48h,
-        pollsBadge: session.openDecisionsCount,
-        onReselect: (tabIdx) => scrollRegistry.scrollToTop(tabIdx),
-        onTap: (target) {
-          navigationShell.goBranch(
-            target,
-            initialLocation: target == navigationShell.currentIndex,
-          );
-        },
-      ),
+        bottomNavigationBar: FloatingBottomDock(
+          currentIndex: idx,
+          messagesBadge: session.unreadMessagesCount + session.unreadInboxCount,
+          tasksBadge: session.openWorkCount + session.upcomingEvents48h,
+          pollsBadge: session.openDecisionsCount,
+          onReselect: (tabIdx) => scrollRegistry.scrollToTop(tabIdx),
+          onTap: (target) {
+            navigationShell.goBranch(
+              target,
+              initialLocation: target == navigationShell.currentIndex,
+            );
+          },
+        ),
       ),
     );
   }

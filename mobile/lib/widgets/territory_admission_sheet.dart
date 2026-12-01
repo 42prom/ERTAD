@@ -118,10 +118,7 @@ class _TerritoryAdmissionSheetState
     try {
       final rows = await ref
           .read(mobileApiClientProvider)
-          .fetchPublishedTerritoryGroups(
-            organizationId: orgId,
-            areaId: areaId,
-          );
+          .fetchPublishedTerritoryGroups(organizationId: orgId, areaId: areaId);
       if (!mounted) return;
       setState(() {
         _groups = rows;
@@ -449,7 +446,8 @@ class _TerritoryAdmissionSheetState
                                       ?.copyWith(color: p.muted),
                                 ),
                                 if (!alreadyMember &&
-                                    (pendingId == null || pendingId.isEmpty)) ...[
+                                    (pendingId == null ||
+                                        pendingId.isEmpty)) ...[
                                   const SizedBox(height: 10),
                                   if (!isRequesting)
                                     FilledButton.tonalIcon(
@@ -512,7 +510,8 @@ class _TerritoryAdmissionSheetState
                                                             .length <
                                                         10
                                                 ? null
-                                                : () => _submitAdmission(unitId),
+                                                : () =>
+                                                      _submitAdmission(unitId),
                                             child: Text(
                                               shellTr(
                                                 context,
@@ -527,9 +526,9 @@ class _TerritoryAdmissionSheetState
                                           onPressed: _submitting
                                               ? null
                                               : () => setState(() {
-                                                    _requestingUnitId = null;
-                                                    _requestKey = null;
-                                                  }),
+                                                  _requestingUnitId = null;
+                                                  _requestKey = null;
+                                                }),
                                           child: Text(
                                             shellTr(
                                               context,

@@ -56,9 +56,7 @@ Future<void> main() async {
     DeviceOrientation.portraitDown,
   ]);
 
-  runApp(
-    ProviderScope(child: MyApp(localizationService: localizationService)),
-  );
+  runApp(ProviderScope(child: MyApp(localizationService: localizationService)));
 
   // Run legacy secret purge and optional Firebase init without delaying first frame.
   Future<void>(() async {

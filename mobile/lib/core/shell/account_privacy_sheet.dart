@@ -70,8 +70,9 @@ class AccountPrivacySheet extends ConsumerWidget {
                           'privacy_title',
                           fallback: 'Profile visibility',
                         ),
-                        style: Theme.of(context).textTheme.labelLarge
-                            ?.copyWith(color: p.muted),
+                        style: Theme.of(
+                          context,
+                        ).textTheme.labelLarge?.copyWith(color: p.muted),
                       ),
                       const SizedBox(height: 8),
                       SegmentedButton<PrivacyDisclosureLevel>(
@@ -79,7 +80,10 @@ class AccountPrivacySheet extends ConsumerWidget {
                         segments: [
                           ButtonSegment<PrivacyDisclosureLevel>(
                             value: PrivacyDisclosureLevel.privateHidden,
-                            icon: const Icon(Icons.visibility_off_outlined, size: 17),
+                            icon: const Icon(
+                              Icons.visibility_off_outlined,
+                              size: 17,
+                            ),
                             label: Text(
                               shellTr(
                                 context,
@@ -100,9 +104,12 @@ class AccountPrivacySheet extends ConsumerWidget {
                             ),
                           ),
                         ],
-                        selected: <PrivacyDisclosureLevel>{session.privacyLevel},
+                        selected: <PrivacyDisclosureLevel>{
+                          session.privacyLevel,
+                        },
                         onSelectionChanged: (sel) async {
-                          if (sel.isEmpty || sel.first == session.privacyLevel) {
+                          if (sel.isEmpty ||
+                              sel.first == session.privacyLevel) {
                             return;
                           }
                           final target = sel.first;
@@ -119,7 +126,9 @@ class AccountPrivacySheet extends ConsumerWidget {
                                 ),
                               ),
                               content: Text(
-                                target == PrivacyDisclosureLevel.sharedContextOptIn
+                                target ==
+                                        PrivacyDisclosureLevel
+                                            .sharedContextOptIn
                                     ? shellTr(
                                         dCtx,
                                         'privacy_confirm_public',
@@ -135,7 +144,8 @@ class AccountPrivacySheet extends ConsumerWidget {
                               ),
                               actions: [
                                 TextButton(
-                                  onPressed: () => Navigator.of(dCtx).pop(false),
+                                  onPressed: () =>
+                                      Navigator.of(dCtx).pop(false),
                                   child: Text(
                                     shellTr(dCtx, 'cancel', fallback: 'Cancel'),
                                   ),
@@ -311,11 +321,7 @@ class AccountPrivacySheet extends ConsumerWidget {
                             color: p.primary,
                           ),
                           title: Text(
-                            shellTr(
-                              context,
-                              'help_support',
-                              fallback: 'Help',
-                            ),
+                            shellTr(context, 'help_support', fallback: 'Help'),
                           ),
                           trailing: Icon(
                             Icons.chevron_right_rounded,
@@ -345,8 +351,9 @@ class AccountPrivacySheet extends ConsumerWidget {
                             'dev_persona_title',
                             fallback: 'Dev Workspace Persona',
                           ),
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(color: p.muted),
+                          style: Theme.of(
+                            context,
+                          ).textTheme.labelSmall?.copyWith(color: p.muted),
                         ),
                         const SizedBox(height: 8),
                         SegmentedButton<DevPersona>(
@@ -427,7 +434,11 @@ class AccountPrivacySheet extends ConsumerWidget {
                                     onPressed: () =>
                                         Navigator.of(dCtx).pop(false),
                                     child: Text(
-                                      shellTr(dCtx, 'cancel', fallback: 'Cancel'),
+                                      shellTr(
+                                        dCtx,
+                                        'cancel',
+                                        fallback: 'Cancel',
+                                      ),
                                     ),
                                   ),
                                   FilledButton(
@@ -500,7 +511,7 @@ class _NotificationChannelsSection extends StatelessWidget {
   final List<Map<String, dynamic>> channels;
   final bool isLiveConnected;
   final Future<void> Function(String channel, bool enabled, String? handle)
-      onToggle;
+  onToggle;
 
   const _NotificationChannelsSection({
     required this.channels,
@@ -509,10 +520,30 @@ class _NotificationChannelsSection extends StatelessWidget {
   });
 
   static const _defaults = <Map<String, dynamic>>[
-    {'channel': 'push', 'platformEnabled': false, 'enabled': false, 'handleHint': ''},
-    {'channel': 'telegram', 'platformEnabled': false, 'enabled': false, 'handleHint': ''},
-    {'channel': 'whatsapp', 'platformEnabled': false, 'enabled': false, 'handleHint': ''},
-    {'channel': 'viber', 'platformEnabled': false, 'enabled': false, 'handleHint': ''},
+    {
+      'channel': 'push',
+      'platformEnabled': false,
+      'enabled': false,
+      'handleHint': '',
+    },
+    {
+      'channel': 'telegram',
+      'platformEnabled': false,
+      'enabled': false,
+      'handleHint': '',
+    },
+    {
+      'channel': 'whatsapp',
+      'platformEnabled': false,
+      'enabled': false,
+      'handleHint': '',
+    },
+    {
+      'channel': 'viber',
+      'platformEnabled': false,
+      'enabled': false,
+      'handleHint': '',
+    },
   ];
 
   Future<String?> _promptHandle(BuildContext context, String label) {
@@ -552,64 +583,75 @@ class _NotificationChannelsSection extends StatelessWidget {
         ErtadSurfaceCard(
           padding: const EdgeInsets.symmetric(vertical: 4),
           child: Column(
-            children: items.map((ch) {
-              final key = ch['channel']?.toString() ?? 'push';
-              final enabled = ch['enabled'] == true;
-              final platformEnabled = ch['platformEnabled'] == true;
-              final hint = ch['handleHint']?.toString() ?? '';
-              final (IconData icon, String label) = switch (key) {
-                'telegram' => (
-                    Icons.send_rounded,
-                    shellTr(context, 'notif_ch_telegram', fallback: 'Telegram'),
-                  ),
-                'whatsapp' => (
-                    Icons.chat_rounded,
-                    shellTr(context, 'notif_ch_whatsapp', fallback: 'WhatsApp'),
-                  ),
-                'viber' => (
-                    Icons.call_rounded,
-                    shellTr(context, 'notif_ch_viber', fallback: 'Viber'),
-                  ),
-                _ => (
-                    Icons.notifications_active_outlined,
-                    shellTr(context, 'notif_ch_push', fallback: 'Push'),
-                  ),
-              };
-              final statusText = platformEnabled
-                  ? shellTr(context, 'notif_ch_live', fallback: 'Active')
-                  : shellTr(
-                      context,
-                      'notif_ch_pending_setup',
-                      fallback: 'Off',
-                    );
-              final subtitle =
-                  hint.isNotEmpty ? '$hint · $statusText' : statusText;
+            children: items
+                .map((ch) {
+                  final key = ch['channel']?.toString() ?? 'push';
+                  final enabled = ch['enabled'] == true;
+                  final platformEnabled = ch['platformEnabled'] == true;
+                  final hint = ch['handleHint']?.toString() ?? '';
+                  final (IconData icon, String label) = switch (key) {
+                    'telegram' => (
+                      Icons.send_rounded,
+                      shellTr(
+                        context,
+                        'notif_ch_telegram',
+                        fallback: 'Telegram',
+                      ),
+                    ),
+                    'whatsapp' => (
+                      Icons.chat_rounded,
+                      shellTr(
+                        context,
+                        'notif_ch_whatsapp',
+                        fallback: 'WhatsApp',
+                      ),
+                    ),
+                    'viber' => (
+                      Icons.call_rounded,
+                      shellTr(context, 'notif_ch_viber', fallback: 'Viber'),
+                    ),
+                    _ => (
+                      Icons.notifications_active_outlined,
+                      shellTr(context, 'notif_ch_push', fallback: 'Push'),
+                    ),
+                  };
+                  final statusText = platformEnabled
+                      ? shellTr(context, 'notif_ch_live', fallback: 'Active')
+                      : shellTr(
+                          context,
+                          'notif_ch_pending_setup',
+                          fallback: 'Off',
+                        );
+                  final subtitle = hint.isNotEmpty
+                      ? '$hint · $statusText'
+                      : statusText;
 
-              return SwitchListTile(
-                dense: true,
-                secondary: Icon(icon, color: enabled ? p.primary : p.muted),
-                title: Text(label),
-                subtitle: Text(
-                  subtitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(
-                    context,
-                  ).textTheme.bodySmall?.copyWith(color: p.muted),
-                ),
-                value: enabled,
-                onChanged: !isLiveConnected
-                    ? null
-                    : (val) async {
-                        String? handle;
-                        if (val && key != 'push' && hint.isEmpty) {
-                          handle = await _promptHandle(context, label);
-                          if (handle == null || handle.isEmpty) return;
-                        }
-                        await onToggle(key, val, handle);
-                      },
-              );
-            }).toList(growable: false),
+                  return SwitchListTile(
+                    dense: true,
+                    secondary: Icon(icon, color: enabled ? p.primary : p.muted),
+                    title: Text(label),
+                    subtitle: Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodySmall?.copyWith(color: p.muted),
+                    ),
+                    value: enabled,
+                    onChanged: !isLiveConnected
+                        ? null
+                        : (val) async {
+                            String? handle;
+                            if (val && key != 'push' && hint.isEmpty) {
+                              handle = await _promptHandle(context, label);
+                              if (handle == null || handle.isEmpty) return;
+                            }
+                            await onToggle(key, val, handle);
+                          },
+                  );
+                })
+                .toList(growable: false),
           ),
         ),
       ],
