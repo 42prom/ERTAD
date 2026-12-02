@@ -1,12 +1,20 @@
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { Router, type NextFunction, type Request, type Response } from 'express';
+import { OAuth2Client, type TokenPayload } from 'google-auth-library';
 import { z } from 'zod';
-import { getApiKeyEncryptionSecret } from '../../config/secrets';
 import { retryDeadlockedTransaction } from '../../db/client';
 import { DeviceAttestationService } from '../../services/deviceAttestation';
-import { decryptSensitiveValue, encryptSensitiveValue } from '../../services/secretEncryption';
+import {
+  computeLegacyLookupHmac,
+  computeLookupHmac,
+  decryptSensitiveValue,
+  encryptSensitiveValue,
+} from '../../services/secretEncryption';
 import { SecurityService } from '../../services/security';
 import { ReviewError } from '../governance/reviews';
+
+const googleOidcClient = new OAuth2Client();
+const ALLOWED_GOOGLE_ISSUERS = new Set(['accounts.google.com', 'https://accounts.google.com']);
 
 const challengeSchema = z
   .object({
@@ -46,8 +54,8 @@ const completeBiometricSchema = z
     deviceId: z.string().min(8).max(128).optional(),
     sodCscaVerified: z.boolean(),
     citizenshipCountry: z.string().trim().min(2).max(3),
-    livenessScore: z.number().min(0).max(1),
-    faceMatchScore: z.number().min(0).max(1),
+    livenessScore: z.number().min(0).max(1).optional(),
+    faceMatchScore: z.number().min(0).max(1).optional(),
     personSubjectKey: z.string().min(6).max(256),
     documentKind: z.enum(['eid_card', 'passport', 'other']).optional(),
     biometricTemplate: z.string().min(16).max(8192).optional(),
@@ -90,7 +98,13 @@ function maskEmail(raw: string): string {
 async function evaluateInHouseFaceMatch(
   selfieBase64: string,
   docPortraitBase64: string
-): Promise<{ evaluated: boolean; score?: number; embedding2?: number[]; error?: string }> {
+): Promise<{
+  evaluated: boolean;
+  score?: number;
+  livenessScore?: number;
+  embedding2?: number[];
+  error?: string;
+}> {
   const cleanSelfie = selfieBase64.trim().replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
   const cleanDoc = docPortraitBase64.trim().replace(/^data:image\/[a-zA-Z0-9.+-]+;base64,/, '');
   if (cleanSelfie.length < 128 || cleanDoc.length < 128) {
@@ -101,11 +115,18 @@ async function evaluateInHouseFaceMatch(
     'http://127.0.0.1:18000',
   ].filter((u): u is string => Boolean(u));
 
+  const serviceToken = process.env.BIOMETRIC_SERVICE_TOKEN?.trim();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (serviceToken) {
+    headers['Authorization'] = `Bearer ${serviceToken}`;
+    headers['X-Biometric-Token'] = serviceToken;
+  }
+
   for (const baseUrl of urls) {
     try {
       const res = await fetch(`${baseUrl.replace(/\/$/, '')}/verify-normalized`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({
           image1_base64: cleanSelfie,
           image2_base64: cleanDoc,
@@ -116,24 +137,30 @@ async function evaluateInHouseFaceMatch(
       if (!res.ok) continue;
       const body = (await res.json()) as {
         score?: number;
+        liveness_score?: number;
         error?: string;
         faces_detected?: number[];
         embedding2?: number[];
       };
       if (body.error) {
-        return { evaluated: true, score: 0, error: body.error };
+        return { evaluated: true, score: 0, livenessScore: 0, error: body.error };
       }
       if (Array.isArray(body.faces_detected) && (body.faces_detected[0] === 0 || body.faces_detected[1] === 0)) {
-        return { evaluated: true, score: 0, error: 'FACE_NOT_DETECTED' };
+        return { evaluated: true, score: 0, livenessScore: 0, error: 'FACE_NOT_DETECTED' };
       }
       if (typeof body.score === 'number' && Number.isFinite(body.score)) {
         const clamped = Math.max(0, Math.min(0.999, Number(body.score.toFixed(3))));
+        const livenessScore =
+          typeof body.liveness_score === 'number' && Number.isFinite(body.liveness_score)
+            ? Math.max(0, Math.min(0.999, Number(body.liveness_score.toFixed(3))))
+            : undefined;
         const embedding2 = Array.isArray(body.embedding2)
           ? body.embedding2.filter((v) => typeof v === 'number' && Number.isFinite(v))
           : undefined;
         return {
           evaluated: true,
           score: clamped,
+          livenessScore,
           embedding2: embedding2 && embedding2.length >= 128 ? embedding2 : undefined,
         };
       }
@@ -144,6 +171,12 @@ async function evaluateInHouseFaceMatch(
   return { evaluated: false };
 }
 
+const isSyntheticBiometricAllowed = (): boolean =>
+  process.env.NODE_ENV !== 'production' && process.env.ERTAD_ALLOW_SYNTHETIC_BIOMETRIC === 'true';
+
+const isDevAttestationAllowed = (): boolean =>
+  process.env.NODE_ENV !== 'production' && process.env.ERTAD_ALLOW_DEV_ATTESTATION === 'true';
+
 const statusQuerySchema = z
   .object({
     deviceId: z.string().min(8).max(128).optional(),
@@ -152,12 +185,17 @@ const statusQuerySchema = z
 
 const reauthBiometricSchema = z
   .object({
-    livenessScore: z.number().min(0).max(1),
-    faceMatchScore: z.number().min(0).max(1),
+    livenessScore: z.number().min(0).max(1).optional(),
+    faceMatchScore: z.number().min(0).max(1).optional(),
     deviceId: z.string().min(8).max(128).optional(),
     platform: z.enum(['android', 'ios']).optional(),
     appId: z.string().min(3).max(160).optional(),
     selfieBase64: z.string().max(1_500_000).optional(),
+    attestationToken: z.string().min(8).max(16384).optional(),
+    attestationNonce: z.string().min(32).max(128).optional(),
+    attestationProvider: z
+      .enum(['play_integrity_standard', 'play_integrity', 'app_attest', 'device_check'])
+      .optional(),
   })
   .strict();
 
@@ -206,7 +244,7 @@ function maskChannelHandle(raw?: string): string {
   return `${clean.slice(0, 3)}***${clean.slice(-2)}`;
 }
 
-function mapM4Error(error: unknown, next: NextFunction): void {
+export function mapM4Error(error: unknown, next: NextFunction): void {
   if (error instanceof z.ZodError) {
     next(new ReviewError(400, 'INVALID_REQUEST'));
     return;
@@ -225,6 +263,116 @@ function mapM4Error(error: unknown, next: NextFunction): void {
     return;
   }
   next(error);
+}
+
+export async function readGoogleOidcPublicConfig(): Promise<{
+  enabled: boolean;
+  webClientId: string;
+  androidClientId: string;
+  iosClientId: string;
+}> {
+  const q = await retryDeadlockedTransaction(async (client) => {
+    const r = await client.query<{
+      cfg: { enabled?: boolean; publicConfig?: Record<string, string> };
+    }>('SELECT ertad.get_google_oidc_runtime_config() AS cfg');
+    return r.rows[0]?.cfg;
+  });
+  const envClientId = process.env.GOOGLE_OIDC_CLIENT_ID?.trim() ?? '';
+  const envWebClientId = process.env.GOOGLE_OIDC_WEB_CLIENT_ID?.trim() ?? '';
+  const androidClientId = q?.publicConfig?.androidClientId?.trim() || envClientId;
+  const webClientId =
+    q?.publicConfig?.webClientId?.trim() || envWebClientId || envClientId || androidClientId;
+  const iosClientId = q?.publicConfig?.iosClientId?.trim() || envClientId;
+  return {
+    enabled: Boolean(q?.enabled || envClientId || envWebClientId),
+    webClientId,
+    androidClientId,
+    iosClientId,
+  };
+}
+
+export type GoogleTokenVerifierFn = (opts: {
+  idToken: string;
+  audience: string[];
+}) => Promise<TokenPayload | undefined>;
+
+export async function verifyGoogleOidcToken(
+  idToken: string,
+  emailHintInput?: string,
+  verifier?: GoogleTokenVerifierFn
+): Promise<{ googleSubHash: string; legacyGoogleSubHash?: string; emailHint: string }> {
+  // In production, require a locally RS256-verified Google OIDC ID token (JWKS).
+  // In non-production dev mode, allow synthetic `dev-google-sub:<id>` for local simulation.
+  let subject = '';
+  let emailHint = '';
+  if (process.env.NODE_ENV !== 'production' && idToken.startsWith('dev-google-sub:')) {
+    subject = idToken;
+    emailHint = emailHintInput ? maskEmail(emailHintInput) : '';
+  } else {
+    const envClientIds = [
+      process.env.GOOGLE_OIDC_CLIENT_ID?.trim() ?? '',
+      process.env.GOOGLE_OIDC_WEB_CLIENT_ID?.trim() ?? '',
+    ].filter(Boolean);
+
+    let runtimeCfg: { enabled?: boolean; publicConfig?: Record<string, string> } | undefined;
+    try {
+      runtimeCfg = await retryDeadlockedTransaction(async (client) => {
+        const r = await client.query<{
+          cfg: { enabled?: boolean; publicConfig?: Record<string, string> };
+        }>('SELECT ertad.get_google_oidc_runtime_config() AS cfg');
+        return r.rows[0]?.cfg;
+      });
+    } catch (err) {
+      if (envClientIds.length === 0) throw err;
+    }
+
+    const allowedClientIds = Array.from(
+      new Set(
+        [
+          ...envClientIds,
+          runtimeCfg?.publicConfig?.webClientId?.trim() ?? '',
+          runtimeCfg?.publicConfig?.androidClientId?.trim() ?? '',
+          runtimeCfg?.publicConfig?.iosClientId?.trim() ?? '',
+        ].filter(Boolean)
+      )
+    );
+    if (allowedClientIds.length === 0) {
+      throw new ReviewError(503, 'GOOGLE_OIDC_NOT_CONFIGURED');
+    }
+    let payload: TokenPayload | undefined;
+    try {
+      payload = verifier
+        ? await verifier({ idToken, audience: allowedClientIds })
+        : (
+            await googleOidcClient.verifyIdToken({
+              idToken,
+              audience: allowedClientIds,
+            })
+          ).getPayload();
+    } catch {
+      throw new ReviewError(401, 'INVALID_GOOGLE_TOKEN');
+    }
+    if (
+      !payload?.sub ||
+      payload.email_verified !== true ||
+      !payload.iss ||
+      !ALLOWED_GOOGLE_ISSUERS.has(payload.iss)
+    ) {
+      throw new ReviewError(401, 'INVALID_GOOGLE_TOKEN');
+    }
+    subject = payload.sub;
+    emailHint = payload.email ? maskEmail(payload.email) : '';
+  }
+
+  const scopedInput = `ertad-google-sub-v1\0${subject}`;
+  const googleSubHash = computeLookupHmac('google-sub', scopedInput);
+  const legacyGoogleSubHash = computeLegacyLookupHmac(scopedInput);
+
+  return {
+    googleSubHash,
+    legacyGoogleSubHash: legacyGoogleSubHash === googleSubHash ? undefined : legacyGoogleSubHash,
+    emailHint,
+  };
 }
 
 /**
@@ -287,7 +435,7 @@ export function createMobileM4Router(): Router {
       const parsed = verifyAttestationSchema.parse(req.body);
 
       const allowDevSim =
-        process.env.NODE_ENV !== 'production' &&
+        isDevAttestationAllowed() &&
         parsed.token.startsWith('dev-attest-') &&
         parsed.token.length >= 16;
 
@@ -347,20 +495,7 @@ export function createMobileM4Router(): Router {
 
   router.get('/google/config', async (_req: Request, res: Response, next: NextFunction) => {
     try {
-      const q = await retryDeadlockedTransaction(async (client) => {
-        const r = await client.query<{
-          cfg: { enabled?: boolean; publicConfig?: Record<string, string> };
-        }>('SELECT ertad.get_google_oidc_runtime_config() AS cfg');
-        return r.rows[0]?.cfg;
-      });
-      const envClientId = process.env.GOOGLE_OIDC_CLIENT_ID?.trim() ?? '';
-      const androidClientId = q?.publicConfig?.androidClientId?.trim() || envClientId;
-      const iosClientId = q?.publicConfig?.iosClientId?.trim() || envClientId;
-      res.set('Cache-Control', 'no-store').json({
-        enabled: Boolean(q?.enabled || envClientId),
-        androidClientId,
-        iosClientId,
-      });
+      res.set('Cache-Control', 'no-store').json(await readGoogleOidcPublicConfig());
     } catch (error) {
       mapM4Error(error, next);
     }
@@ -370,54 +505,7 @@ export function createMobileM4Router(): Router {
     try {
       const session = req.adminSession!;
       const parsed = bindGoogleSchema.parse(req.body);
-
-      // In production, require a verified Google OIDC ID token (JWT with RS256/Google tokeninfo or JWKS).
-      // In non-production dev mode, allow synthetic `dev-google-sub:<id>` for local simulation.
-      let subject = '';
-      let emailHint = '';
-      if (process.env.NODE_ENV !== 'production' && parsed.idToken.startsWith('dev-google-sub:')) {
-        subject = parsed.idToken;
-        emailHint = parsed.emailHint ? maskEmail(parsed.emailHint) : '';
-      } else {
-        const runtimeCfg = await retryDeadlockedTransaction(async (client) => {
-          const r = await client.query<{
-            cfg: { enabled?: boolean; publicConfig?: Record<string, string> };
-          }>('SELECT ertad.get_google_oidc_runtime_config() AS cfg');
-          return r.rows[0]?.cfg;
-        });
-        const allowedClientIds = new Set(
-          [
-            process.env.GOOGLE_OIDC_CLIENT_ID?.trim() ?? '',
-            runtimeCfg?.publicConfig?.androidClientId?.trim() ?? '',
-            runtimeCfg?.publicConfig?.iosClientId?.trim() ?? '',
-          ].filter(Boolean)
-        );
-        if (allowedClientIds.size === 0) {
-          throw new ReviewError(503, 'GOOGLE_OIDC_NOT_CONFIGURED');
-        }
-        const infoRes = await fetch(
-          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(parsed.idToken)}`,
-          { redirect: 'error', signal: AbortSignal.timeout(5000) }
-        );
-        if (!infoRes.ok) {
-          throw new ReviewError(401, 'INVALID_GOOGLE_TOKEN');
-        }
-        const info = (await infoRes.json()) as {
-          aud?: string;
-          sub?: string;
-          email?: string;
-          email_verified?: string;
-        };
-        if (!info.aud || !allowedClientIds.has(info.aud) || !info.sub || info.email_verified !== 'true') {
-          throw new ReviewError(401, 'INVALID_GOOGLE_TOKEN');
-        }
-        subject = info.sub;
-        emailHint = info.email ? maskEmail(info.email) : '';
-      }
-
-      const googleSubHash = createHmac('sha256', getApiKeyEncryptionSecret())
-        .update(`ertad-google-sub-v1\0${subject}`)
-        .digest('hex');
+      const { googleSubHash, emailHint } = await verifyGoogleOidcToken(parsed.idToken, parsed.emailHint);
 
       const result = await retryDeadlockedTransaction(async (client) => {
         const q = await client.query<{ result: unknown }>(
@@ -489,16 +577,17 @@ export function createMobileM4Router(): Router {
     try {
       const session = req.adminSession!;
       const parsed = completeBiometricSchema.parse(req.body);
-      const personUniquenessHash = createHmac('sha256', getApiKeyEncryptionSecret())
-        .update(`ertad-person-uniqueness-v1\0${parsed.personSubjectKey}`)
-        .digest('hex');
-      const biometricTemplateCipher = parsed.biometricTemplate
+      const allowSynthetic = isSyntheticBiometricAllowed();
+
+      const personUniquenessHash = computeLookupHmac(
+        'person-uniqueness',
+        `ertad-person-uniqueness-v1\0${parsed.personSubjectKey}`
+      );
+      let biometricTemplateCipher = parsed.biometricTemplate
         ? encryptSensitiveValue(parsed.biometricTemplate)
         : null;
-      const biometricTemplateDigest = parsed.biometricTemplate
-        ? createHmac('sha256', getApiKeyEncryptionSecret())
-            .update(`ertad-biometric-template-v1\0${parsed.biometricTemplate}`)
-            .digest('hex')
+      let biometricTemplateDigest = parsed.biometricTemplate
+        ? computeLookupHmac('biometric-template', `ertad-biometric-template-v1\0${parsed.biometricTemplate}`)
         : null;
       const rawPortrait = (parsed.docPortraitBase64 ?? '')
         .trim()
@@ -510,12 +599,21 @@ export function createMobileM4Router(): Router {
         rawPortrait.length >= 32
           ? createHash('sha256').update(rawPortrait).digest('hex')
           : parsed.personSubjectKey;
-      const documentFingerprint = createHmac('sha256', getApiKeyEncryptionSecret())
-        .update(`ertad-doc-v1\0${documentKind}\0${documentSeed}`)
-        .digest('hex');
+      const documentFingerprint = computeLookupHmac(
+        'document-fingerprint',
+        `ertad-doc-v1\0${documentKind}\0${documentSeed}`
+      );
 
-      let effectiveFaceMatchScore = parsed.faceMatchScore;
+      let effectiveLivenessScore = parsed.livenessScore ?? 0;
+      let effectiveFaceMatchScore = parsed.faceMatchScore ?? 0;
       let faceEmbeddingCipher: string | null = null;
+
+      if (!allowSynthetic) {
+        if (!parsed.selfieBase64 || parsed.selfieBase64.trim().length < 128 || rawPortrait.length < 128) {
+          throw new ReviewError(400, 'BIOMETRIC_MEDIA_REQUIRED');
+        }
+      }
+
       if (parsed.selfieBase64 && rawPortrait.length >= 128) {
         const matchEval = await evaluateInHouseFaceMatch(parsed.selfieBase64, rawPortrait);
         if (matchEval.evaluated) {
@@ -524,6 +622,20 @@ export function createMobileM4Router(): Router {
             : typeof matchEval.score === 'number'
               ? matchEval.score
               : 0;
+          effectiveLivenessScore = matchEval.error
+            ? 0
+            : typeof matchEval.livenessScore === 'number'
+              ? Math.max(
+                  0,
+                  Math.min(
+                    0.999,
+                    parsed.livenessScore != null
+                      ? Math.min(parsed.livenessScore, Number((matchEval.livenessScore + 0.1).toFixed(3)))
+                      : matchEval.livenessScore
+                  )
+                )
+              : effectiveLivenessScore;
+
           if (!matchEval.error && Array.isArray(matchEval.embedding2) && matchEval.embedding2.length >= 128) {
             const peers = await retryDeadlockedTransaction(async (client) => {
               const q = await client.query<{
@@ -536,7 +648,12 @@ export function createMobileM4Router(): Router {
               ]);
               return q.rows[0]?.result ?? [];
             });
-            for (const peer of peers) {
+            const CHUNK_SIZE = 50;
+            for (let i = 0; i < peers.length; i++) {
+              if (i > 0 && i % CHUNK_SIZE === 0) {
+                await new Promise<void>((resolve) => setImmediate(resolve));
+              }
+              const peer = peers[i];
               try {
                 const dec = decryptSensitiveValue(peer.faceEmbeddingCipher);
                 const peerEmb = JSON.parse(dec) as unknown;
@@ -551,7 +668,7 @@ export function createMobileM4Router(): Router {
                       'record_failed_attempt',
                       JSON.stringify({
                         sessionKind: 'enrollment',
-                        livenessScore: parsed.livenessScore,
+                        livenessScore: effectiveLivenessScore,
                         faceMatchScore: effectiveFaceMatchScore,
                       }),
                     ]);
@@ -567,9 +684,16 @@ export function createMobileM4Router(): Router {
                 if (err instanceof ReviewError) throw err;
               }
             }
-            faceEmbeddingCipher = encryptSensitiveValue(JSON.stringify(matchEval.embedding2));
+            const serializedEmbedding = JSON.stringify(matchEval.embedding2);
+            faceEmbeddingCipher = encryptSensitiveValue(serializedEmbedding);
+            biometricTemplateCipher = encryptSensitiveValue(serializedEmbedding);
+            biometricTemplateDigest = computeLookupHmac(
+              'biometric-template',
+              `ertad-biometric-template-v1\0${serializedEmbedding}`
+            );
           }
         } else if (
+          !allowSynthetic ||
           process.env.NODE_ENV === 'production' ||
           process.env.ERTAD_REQUIRE_INHOUSE_BIOMETRIC === 'true'
         ) {
@@ -608,7 +732,7 @@ export function createMobileM4Router(): Router {
                   deviceId: parsed.deviceId ?? null,
                   sodCscaVerified: parsed.sodCscaVerified,
                   citizenshipCountry: parsed.citizenshipCountry,
-                  livenessScore: parsed.livenessScore,
+                  livenessScore: effectiveLivenessScore,
                   faceMatchScore: effectiveFaceMatchScore,
                   personUniquenessHash,
                   documentKind,
@@ -654,7 +778,7 @@ export function createMobileM4Router(): Router {
                 'record_failed_attempt',
                 JSON.stringify({
                   sessionKind: 'enrollment',
-                  livenessScore: parsed.livenessScore,
+                  livenessScore: effectiveLivenessScore,
                   faceMatchScore: effectiveFaceMatchScore,
                 }),
               ]);
@@ -673,11 +797,96 @@ export function createMobileM4Router(): Router {
     try {
       const session = req.adminSession!;
       const parsed = reauthBiometricSchema.parse(req.body);
-      const keyIdHash = parsed.deviceId
-        ? createHash('sha256').update(parsed.deviceId).digest('hex')
-        : undefined;
+      const allowSynthetic = isSyntheticBiometricAllowed();
 
-      let effectiveFaceMatchScore = parsed.faceMatchScore;
+      if (!allowSynthetic && (!parsed.selfieBase64 || parsed.selfieBase64.trim().length < 128)) {
+        throw new ReviewError(400, 'BIOMETRIC_MEDIA_REQUIRED');
+      }
+
+      let verifiedDeviceBinding:
+        | {
+            deviceId: string;
+            platform: 'android' | 'ios';
+            appId: string;
+            keyIdHash: string;
+            verdict: 'strong' | 'basic';
+            counter: number;
+          }
+        | undefined;
+
+      if (parsed.deviceId) {
+        if (parsed.attestationToken && parsed.attestationNonce) {
+          const allowDevToken =
+            isDevAttestationAllowed() &&
+            parsed.attestationToken.startsWith('dev-attest-') &&
+            parsed.attestationToken.length >= 16;
+          if (allowDevToken) {
+            verifiedDeviceBinding = {
+              deviceId: parsed.deviceId,
+              platform: parsed.platform ?? 'android',
+              appId: parsed.appId ?? 'ge.ertad.mobile',
+              keyIdHash: createHash('sha256').update(parsed.attestationToken).digest('hex'),
+              verdict: 'strong',
+              counter: Math.floor(Date.now() / 1000),
+            };
+          } else {
+            const att = await DeviceAttestationService.verify(
+              parsed.platform ?? 'android',
+              parsed.attestationProvider ??
+                (parsed.platform === 'ios' ? 'app_attest' : 'play_integrity_standard'),
+              parsed.attestationToken,
+              parsed.attestationNonce
+            );
+            const verdict =
+              att.verdict === 'MEETS_STRONG' || att.verdict === 'HARDWARE_BACKED'
+                ? 'strong'
+                : att.verdict === 'MEETS_BASIC'
+                  ? 'basic'
+                  : 'unverified';
+            if (!att.success || verdict === 'unverified') {
+              throw new ReviewError(403, 'ATTESTATION_FAILED');
+            }
+            verifiedDeviceBinding = {
+              deviceId: parsed.deviceId,
+              platform: parsed.platform ?? 'android',
+              appId: parsed.appId ?? 'ge.ertad.mobile',
+              keyIdHash: createHash('sha256')
+                .update(att.deviceKeyHash ?? parsed.deviceId)
+                .digest('hex'),
+              verdict,
+              counter: Math.floor(Date.now() / 1000),
+            };
+          }
+        } else if (allowSynthetic && isDevAttestationAllowed()) {
+          verifiedDeviceBinding = {
+            deviceId: parsed.deviceId,
+            platform: parsed.platform ?? 'android',
+            appId: parsed.appId ?? 'ge.ertad.mobile',
+            keyIdHash: createHash('sha256').update(parsed.deviceId).digest('hex'),
+            verdict: 'strong',
+            counter: Math.floor(Date.now() / 1000),
+          };
+        } else {
+          // Require pre-existing active attested device binding; never forge `verdict: 'strong'`.
+          const deviceStatus = await retryDeadlockedTransaction(async (client) => {
+            const q = await client.query<{
+              result: { deviceTrusted?: boolean };
+            }>('SELECT ertad.mobile_m4_command($1, $2, $3, $4) AS result', [
+              session.sessionId,
+              session.sessionTokenHash,
+              'status',
+              JSON.stringify({ deviceId: parsed.deviceId }),
+            ]);
+            return q.rows[0]?.result;
+          });
+          if (!deviceStatus?.deviceTrusted) {
+            throw new ReviewError(403, 'ATTESTATION_REQUIRED');
+          }
+        }
+      }
+
+      let effectiveLivenessScore = parsed.livenessScore ?? 0;
+      let effectiveFaceMatchScore = parsed.faceMatchScore ?? 0;
       let faceMatchEvaluated = false;
 
       if (parsed.selfieBase64) {
@@ -703,12 +912,31 @@ export function createMobileM4Router(): Router {
               : typeof matchEval.score === 'number'
                 ? matchEval.score
                 : 0;
+            effectiveLivenessScore = matchEval.error
+              ? 0
+              : typeof matchEval.livenessScore === 'number'
+                ? Math.max(
+                    0,
+                    Math.min(
+                      0.999,
+                      parsed.livenessScore != null
+                        ? Math.min(
+                            parsed.livenessScore,
+                            Number((matchEval.livenessScore + 0.1).toFixed(3))
+                          )
+                        : matchEval.livenessScore
+                    )
+                  )
+                : effectiveLivenessScore;
           } else if (
+            !allowSynthetic ||
             process.env.NODE_ENV === 'production' ||
             process.env.ERTAD_REQUIRE_INHOUSE_BIOMETRIC === 'true'
           ) {
             throw new ReviewError(503, 'BIOMETRIC_SERVICE_UNAVAILABLE');
           }
+        } else if (!allowSynthetic) {
+          throw new ReviewError(400, 'BIOMETRIC_REFERENCE_UNAVAILABLE');
         }
       }
 
@@ -722,18 +950,9 @@ export function createMobileM4Router(): Router {
                 session.sessionTokenHash,
                 'verify_reauth',
                 JSON.stringify({
-                  livenessScore: parsed.livenessScore,
+                  livenessScore: effectiveLivenessScore,
                   faceMatchScore: effectiveFaceMatchScore,
-                  ...(parsed.deviceId
-                    ? {
-                        deviceId: parsed.deviceId,
-                        platform: parsed.platform ?? 'android',
-                        appId: parsed.appId ?? 'ge.ertad.mobile',
-                        keyIdHash,
-                        verdict: 'strong',
-                        counter: Math.floor(Date.now() / 1000),
-                      }
-                    : {}),
+                  ...(verifiedDeviceBinding ?? {}),
                 }),
               ]
             );
@@ -750,7 +969,7 @@ export function createMobileM4Router(): Router {
                 JSON.stringify({
                   sessionKind: 'reauth',
                   deviceId: parsed.deviceId ?? null,
-                  livenessScore: parsed.livenessScore,
+                  livenessScore: effectiveLivenessScore,
                   faceMatchScore: effectiveFaceMatchScore,
                 }),
               ]);

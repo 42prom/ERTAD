@@ -1,4 +1,5 @@
-import { readFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import bcrypt from 'bcrypt';
@@ -9,6 +10,7 @@ import {
   authenticateMobileBearerSession,
   createMobileBearerSession,
   revokeAdminSession,
+  rotateMobileRefreshSession,
   verifyAdminCsrf,
 } from '../../services/adminSession';
 import { SecurityService } from '../../services/security';
@@ -27,11 +29,24 @@ import { createUnitRouter } from '../organization/units';
 import { createEvidenceRouter } from '../work/evidence';
 import { createMaterialFilesRouter } from '../work/materialFiles';
 import { createWorkRouter } from '../work/tasks';
-import { createMobileM4Router } from './m4Auth';
+import { createAuthenticatedUserLimits, createLoginLimits } from '../security/securityLimits';
+import {
+  createMobileM4Router,
+  mapM4Error,
+  readGoogleOidcPublicConfig,
+  verifyGoogleOidcToken,
+} from './m4Auth';
 
-export const mobileDevFile = fileURLToPath(
-  new URL('../../../../.local/mobile-dev-access.json', import.meta.url)
-);
+const mobileDevCandidates = [
+  fileURLToPath(new URL('../../../../.local/mobile-dev-access.json', import.meta.url)),
+  fileURLToPath(new URL('../../.local/mobile-dev-access.json', import.meta.url)),
+];
+
+function resolveMobileDevFile(): string {
+  return mobileDevCandidates.find((candidate) => existsSync(candidate)) ?? mobileDevCandidates[0];
+}
+
+export const mobileDevFile = resolveMobileDevFile();
 
 export const mobileDevSchema = z
   .object({
@@ -61,6 +76,12 @@ export type MobileDevAccess = z.infer<typeof mobileDevSchema>;
 
 const uuid = z.string().uuid();
 const privacyQuerySchema = z.object({ organizationId: uuid }).strict();
+const googleLoginSchema = z
+  .object({
+    idToken: z.string().min(16).max(8192),
+    emailHint: z.string().trim().email().max(160).optional(),
+  })
+  .strict();
 const privacyUpdateSchema = z
   .object({
     organizationId: uuid,
@@ -71,7 +92,7 @@ const privacyUpdateSchema = z
 
 function defaultDevReader(): MobileDevAccess | null {
   try {
-    return mobileDevSchema.parse(JSON.parse(readFileSync(mobileDevFile, 'utf8')));
+    return mobileDevSchema.parse(JSON.parse(readFileSync(resolveMobileDevFile(), 'utf8')));
   } catch {
     return null;
   }
@@ -117,24 +138,29 @@ function requireMobileBearer(req: Request, _res: Response, next: NextFunction): 
     .catch(next);
 }
 
-export function createLocalMobileRouter(
+export interface MobileRouterOptions {
+  enableDevBridge?: boolean;
+  devReader?: () => MobileDevAccess | null;
+}
+
+export function createMobileApiRouter(
   origin: string,
-  devReader: () => MobileDevAccess | null = defaultDevReader
+  options: MobileRouterOptions = {}
 ): Router {
-  if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test') {
-    throw new Error('Local mobile dev bridge is restricted to development/test environments');
-  }
+  const isProd = process.env.NODE_ENV === 'production';
+  const devEnabled = !isProd && (options.enableDevBridge ?? process.env.ERTAD_LOCAL_ADMIN === 'true');
+  const devReader = options.devReader ?? defaultDevReader;
 
   const router = Router();
-  const devEnabled = process.env.ERTAD_LOCAL_ADMIN === 'true';
 
   router.use((_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
 
-  // Scoped development persona switcher (strictly excludes council/regional/platform accounts).
-  router.get('/dev/personas', (req, res) => {
+  if (devEnabled) {
+    // Scoped development persona switcher (strictly excludes council/regional/platform accounts).
+    router.get('/dev/personas', (req, res) => {
     if (!devEnabled || !isLoopbackHostOrPeer(req)) {
       res.status(404).json({ error: { code: 'NOT_FOUND' } });
       return;
@@ -214,6 +240,8 @@ export function createLocalMobileRouter(
       res.json({
         sessionToken: issued.sessionToken,
         csrfToken: issued.csrfToken,
+        refreshToken: issued.refreshToken,
+        accessExpiresInSeconds: issued.accessExpiresInSeconds,
         persona: {
           id: persona.id,
           memberId: persona.memberId,
@@ -227,10 +255,90 @@ export function createLocalMobileRouter(
     } catch (error) {
       next(error);
     }
+    });
+  } else {
+    router.use('/dev', (_req, res) => {
+      res.status(404).json({ error: { code: 'NOT_FOUND' } });
+    });
+  }
+
+  // Public Google OIDC discovery & isolated Google sign-in (maps each Google `sub` to its own member)
+  router.get('/m4/google/config', async (_req, res, next) => {
+    try {
+      res.set('Cache-Control', 'no-store').json(await readGoogleOidcPublicConfig());
+    } catch (error) {
+      mapM4Error(error, next);
+    }
+  });
+
+  router.post('/m4/google/login', createLoginLimits(), async (req, res, next) => {
+    try {
+      const parsed = googleLoginSchema.parse(req.body);
+      const verified = await verifyGoogleOidcToken(parsed.idToken, parsed.emailHint);
+      const placeholderHash = await bcrypt.hash(randomBytes(24).toString('base64url'), 12);
+      const account = await retryDeadlockedTransaction(async (client) => {
+        const q = await client.query<{
+          account: {
+            userId: string;
+            memberId: string;
+            email: string;
+            passwordHash: string;
+            isNew: boolean;
+          };
+        }>('SELECT ertad.mobile_google_oidc_login($1, $2, $3, $4) AS account', [
+          verified.googleSubHash,
+          verified.emailHint,
+          placeholderHash,
+          verified.legacyGoogleSubHash ?? null,
+        ]);
+        return q.rows[0]?.account;
+      });
+      if (!account?.userId || !account?.passwordHash || !account?.email) {
+        throw createError('Invalid credentials', 401);
+      }
+      const issued = await createMobileBearerSession(
+        account.userId,
+        account.passwordHash,
+        account.email,
+        'ERTAD Mobile Google'
+      );
+      res.json({
+        sessionToken: issued.sessionToken,
+        csrfToken: issued.csrfToken,
+        refreshToken: issued.refreshToken,
+        accessExpiresInSeconds: issued.accessExpiresInSeconds,
+        isNew: Boolean(account.isNew),
+        emailHint: verified.emailHint,
+        memberId: account.memberId,
+      });
+    } catch (error) {
+      mapM4Error(error, next);
+    }
+  });
+
+  // Single-use rotating mobile refresh token exchange.
+  router.post('/auth/refresh', createLoginLimits(), async (req, res, next) => {
+    try {
+      const parsed = z
+        .object({ refreshToken: z.string().min(32).max(128) })
+        .strict()
+        .safeParse(req.body);
+      if (!parsed.success) {
+        throw createErrorWithCode('INVALID_REFRESH_TOKEN', 'Invalid refresh token', 400);
+      }
+      const rotated = await rotateMobileRefreshSession(parsed.data.refreshToken);
+      if (!rotated) {
+        throw createErrorWithCode('INVALID_REFRESH_TOKEN', 'Invalid or expired refresh token', 401);
+      }
+      res.json(rotated);
+    } catch (error) {
+      next(error);
+    }
   });
 
   // Protected member/group-manager mobile API surface
   router.use(requireMobileBearer);
+  router.use(createAuthenticatedUserLimits());
 
   router.post('/logout', async (req, res, next) => {
     try {
@@ -241,34 +349,36 @@ export function createLocalMobileRouter(
     }
   });
 
-  router.post('/dev/logout', async (req, res, next) => {
-    try {
-      await revokeAdminSession(req.adminSession!.sessionId);
-      res.json({ ok: true });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  // Development-only step-up confirmation for testing 428 -> action flows without faking production auth.
-  router.post('/dev/step-up', async (req, res, next) => {
-    try {
-      if (!devEnabled || !isLoopbackHostOrPeer(req)) {
-        res.status(404).json({ error: { code: 'NOT_FOUND' } });
-        return;
+  if (devEnabled) {
+    router.post('/dev/logout', async (req, res, next) => {
+      try {
+        await revokeAdminSession(req.adminSession!.sessionId);
+        res.json({ ok: true });
+      } catch (error) {
+        next(error);
       }
-      const fixture = devReader();
-      const persona = fixture?.personas.find((p) => p.id === req.adminUser?.id);
-      if (!persona) throw createError('Forbidden', 403);
-      await pool.query(
-        "UPDATE admin_sessions SET step_up_expires_at = LEAST(absolute_expires_at, clock_timestamp() + interval '5 minutes') WHERE id = $1 AND revoked_at IS NULL",
-        [req.adminSession!.sessionId]
-      );
-      res.json({ ok: true });
-    } catch (error) {
-      next(error);
-    }
-  });
+    });
+
+    // Development-only step-up confirmation for testing 428 -> action flows without faking production auth.
+    router.post('/dev/step-up', async (req, res, next) => {
+      try {
+        if (!isLoopbackHostOrPeer(req)) {
+          res.status(404).json({ error: { code: 'NOT_FOUND' } });
+          return;
+        }
+        const fixture = devReader();
+        const persona = fixture?.personas.find((p) => p.id === req.adminUser?.id);
+        if (!persona) throw createError('Forbidden', 403);
+        await pool.query(
+          "UPDATE admin_sessions SET step_up_expires_at = LEAST(absolute_expires_at, clock_timestamp() + interval '5 minutes') WHERE id = $1 AND revoked_at IS NULL",
+          [req.adminSession!.sessionId]
+        );
+        res.json({ ok: true });
+      } catch (error) {
+        next(error);
+      }
+    });
+  }
 
   // Member privacy disclosure & opt-in label management (migration 0070)
   router.get('/privacy', async (req, res, next) => {
@@ -402,5 +512,18 @@ export function createLocalMobileRouter(
   router.use('/m4', createMobileM4Router());
 
   return router;
+}
+
+export function createLocalMobileRouter(
+  origin: string,
+  devReader: () => MobileDevAccess | null = defaultDevReader
+): Router {
+  if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test') {
+    throw new Error('Local mobile dev bridge is restricted to development/test environments');
+  }
+  return createMobileApiRouter(origin, {
+    enableDevBridge: process.env.ERTAD_LOCAL_ADMIN === 'true',
+    devReader,
+  });
 }
 

@@ -57,8 +57,17 @@ class OfflineQueuedAction {
 }
 
 class OfflineActionQueue {
-  static const String _storageKey = 'ertad_offline_action_queue_v1';
+  static const String _storageKeyPrefix = 'ertad_offline_action_queue_v1';
   static const int maxQueuedItems = 50;
+
+  final String namespace;
+
+  OfflineActionQueue({String namespace = 'default'})
+    : namespace = namespace.trim().isEmpty ? 'default' : namespace.trim();
+
+  String get _storageKey => namespace == 'default'
+      ? _storageKeyPrefix
+      : '${_storageKeyPrefix}_$namespace';
 
   Future<List<OfflineQueuedAction>> list() async {
     final prefs = await SharedPreferences.getInstance();
@@ -153,6 +162,15 @@ class OfflineActionQueue {
   Future<void> clear() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_storageKey);
+  }
+
+  Future<void> clearAllNamespaces() async {
+    final prefs = await SharedPreferences.getInstance();
+    for (final key in prefs.getKeys().toList()) {
+      if (key == _storageKeyPrefix || key.startsWith('${_storageKeyPrefix}_')) {
+        await prefs.remove(key);
+      }
+    }
   }
 
   Future<void> _save(List<OfflineQueuedAction> items) async {

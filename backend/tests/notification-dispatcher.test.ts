@@ -95,4 +95,70 @@ describe('Multi-Channel Notification Outbox Dispatcher', () => {
     expect(failRes.outcome).toBe('failed');
     expect(failRes.error).toBe('HTTP_400');
   });
+
+  it('exchanges Firebase Service Account JSON credentials into an FCM v1 OAuth2 bearer token', async () => {
+    const serviceAccountJson = JSON.stringify({
+      type: 'service_account',
+      project_id: 'ertad-test',
+      client_email: 'firebase-adminsdk@ertad-test.iam.gserviceaccount.com',
+      private_key: '-----BEGIN PRIVATE KEY-----\\nFAKEKEY\\n-----END PRIVATE KEY-----\\n',
+    });
+
+    let exchangedEmail = '';
+    let exchangedPem = '';
+    const captured: HttpDispatchRequest[] = [];
+    const res = await dispatchSingleDelivery(
+      {
+        ...base,
+        channel: 'push',
+        publicConfig: { projectId: 'ertad-test' },
+        secretCipher: encryptSensitiveValue(serviceAccountJson),
+        handleCipher: encryptSensitiveValue('fcm-device-token-xyz'),
+      },
+      async (req) => {
+        captured.push(req);
+        return { ok: true, status: 200 };
+      },
+      async (creds) => {
+        exchangedEmail = creds.client_email;
+        exchangedPem = creds.private_key;
+        return 'short-lived-oauth2-token';
+      }
+    );
+
+    expect(res.outcome).toBe('sent');
+    expect(exchangedEmail).toBe('firebase-adminsdk@ertad-test.iam.gserviceaccount.com');
+    expect(exchangedPem).toContain('\nFAKEKEY\n');
+    expect(captured).toHaveLength(1);
+    expect(captured[0].url).toBe('https://fcm.googleapis.com/v1/projects/ertad-test/messages:send');
+    expect(captured[0].headers.Authorization).toBe('Bearer short-lived-oauth2-token');
+
+    const badJsonRes = await dispatchSingleDelivery({
+      ...base,
+      channel: 'push',
+      publicConfig: { projectId: 'ertad-test' },
+      secretCipher: encryptSensitiveValue('{not-valid-json'),
+      handleCipher: encryptSensitiveValue('fcm-device-token-xyz'),
+    });
+    expect(badJsonRes.outcome).toBe('failed');
+    expect(badJsonRes.error).toBe('FCM_CREDENTIALS_INVALID');
+
+    const retryExchangeRes = await dispatchSingleDelivery(
+      {
+        ...base,
+        channel: 'push',
+        attempts: 1,
+        publicConfig: { projectId: 'ertad-test' },
+        secretCipher: encryptSensitiveValue(serviceAccountJson),
+        handleCipher: encryptSensitiveValue('fcm-device-token-xyz'),
+      },
+      async () => ({ ok: true, status: 200 }),
+      async () => {
+        throw new Error('oauth endpoint timeout');
+      }
+    );
+    expect(retryExchangeRes.outcome).toBe('retry');
+    expect(retryExchangeRes.error).toBe('FCM_TOKEN_EXCHANGE_FAILED');
+    expect(retryExchangeRes.retrySeconds).toBe(30);
+  });
 });

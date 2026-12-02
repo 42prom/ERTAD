@@ -5,16 +5,23 @@ import pino from 'pino';
 import { createApp } from './app.js';
 import { readConfig } from './config.js';
 import { createNetworkControl } from './modules/security/networkControl.js';
+import { setRateLimitRedisClient } from './modules/security/redisRateLimitStore.js';
+import { createCachedPolicyReader } from './modules/security/securityLimits.js';
 import { startSecurityMailWorker } from './modules/identity/mailDelivery.js';
 import { startNotificationDispatcher } from './services/notificationDispatcher.js';
 import { attachRealtimeRedis, REALTIME_REDIS_CHANNEL } from './modules/communication/realtime.js';
 
 const config = readConfig();
-const localAdmin = process.env.ERTAD_LOCAL_ADMIN === 'true'
-  ? (await import('./localAdmin.js')).createLocalAdminRouter(config.webOrigin)
+const localAdmin = config.enableAdminApi
+  ? (await import('./localAdmin.js')).createAdminApiRouter(config.webOrigin, {
+      requireMfa: config.mode === 'production',
+      enableLocalDemo: config.mode !== 'production' && process.env.ERTAD_LOCAL_ADMIN === 'true',
+    })
   : undefined;
-const localMobile = process.env.ERTAD_LOCAL_ADMIN === 'true'
-  ? (await import('./modules/mobile/router.js')).createLocalMobileRouter(config.webOrigin)
+const localMobile = config.enableMobileApi
+  ? (await import('./modules/mobile/router.js')).createMobileApiRouter(config.webOrigin, {
+      enableDevBridge: config.mode !== 'production' && process.env.ERTAD_LOCAL_ADMIN === 'true',
+    })
   : undefined;
 const logger = pino({ level: 'info' });
 const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10, connectionTimeoutMillis: 1500, query_timeout: 1500, statement_timeout: 1500 });
@@ -33,9 +40,22 @@ if (realtimeSubscriber) {
     .catch(() => logger.warn({ dependency: 'redis-pubsub' }, 'pubsub subscription deferred'));
 }
 void redis.connect().catch(() => logger.error({ dependency: 'redis' }, 'connection failed'));
+setRateLimitRedisClient(redis);
+const readNetworkPolicy = createCachedPolicyReader(
+  async () => (await pool.query('SELECT ertad.current_network_policy() policy')).rows[0].policy,
+  10_000
+);
+const readSecurityLimits = createCachedPolicyReader(
+  async () => (await pool.query('SELECT ertad.current_security_limits() policy')).rows[0].policy,
+  10_000
+);
+const readProviderPolicy = createCachedPolicyReader(
+  async () => (await pool.query('SELECT ertad.current_provider_policy() policy')).rows[0].policy,
+  10_000
+);
 const network = process.env.ERTAD_NETWORK_CONTROL === 'true' ? createNetworkControl(
   process.env.ERTAD_PROXY_SECRET!, process.env.ERTAD_NETWORK_IP_KEY!,
-  async () => (await pool.query('SELECT ertad.current_network_policy() policy')).rows[0].policy,
+  readNetworkPolicy,
   process.env.ERTAD_COUNTRY_HEADERS_VERIFIED === 'true',
 ) : undefined;
 const app = createApp({
@@ -50,23 +70,30 @@ const app = createApp({
     const result = await fetch(config.storageHealthUrl, { signal: AbortSignal.timeout(1500) });
     if (!result.ok) throw new Error('Storage unavailable');
   },
-}, logger, config.webOrigin, localAdmin, network, localAdmin ? async () => (await pool.query('SELECT ertad.current_security_limits() policy')).rows[0].policy : undefined, localAdmin ? createProviderControl(async () => (await pool.query("SELECT ertad.current_provider_policy() policy")).rows[0].policy) : undefined, localMobile);
+}, logger, config.webOrigin, localAdmin, network, localAdmin ? readSecurityLimits : undefined, localAdmin ? createProviderControl(readProviderPolicy) : undefined, localMobile);
 const server = app.listen(config.port, config.host, (error?: Error) => {
   if (error) { logger.error('API could not bind configured address'); process.exit(1); }
   logger.info({ port: config.port }, 'ERTAD foundation listening');
 });
-const stopMail=localAdmin?startSecurityMailWorker(()=>logger.warn('Security mail processing unavailable')):async()=>{};
-const stopDispatcher=localAdmin?startNotificationDispatcher(15_000):()=>{};
+const stopMail = config.runEmbeddedWorkers
+  ? startSecurityMailWorker(() => logger.warn('Security mail processing unavailable'))
+  : async () => {};
+const stopDispatcher = config.runEmbeddedWorkers
+  ? startNotificationDispatcher(15_000)
+  : async () => {};
+if (config.enableAdminApi && !config.runEmbeddedWorkers) {
+  logger.info('Embedded workers disabled on API host; expect standalone worker process');
+}
 let stopping = false;
 const shutdown = () => {
   if (stopping) return;
   stopping = true;
-  stopDispatcher();
   const deadline = setTimeout(() => process.exit(1), 10_000).unref();
   server.close(() => {
     void Promise.allSettled([
       pool.end(),
-      ...(localAdmin ? [stopMail().then(()=>import('./db/client.js')).then(database => database.close())] : []),
+      stopDispatcher(),
+      ...(localAdmin ? [stopMail().then(() => import('./db/client.js')).then(database => database.close())] : []),
       Promise.resolve().then(() => { if (redis.isOpen) redis.destroy(); }),
       Promise.resolve().then(() => { if (realtimeSubscriber?.isOpen) realtimeSubscriber.destroy(); }),
     ])

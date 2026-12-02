@@ -56,16 +56,23 @@ class MobileDevPersonaInfo {
 class MobileApiClient {
   static const String _sessionTokenKey = 'ertad_mobile_session_token';
   static const String _csrfTokenKey = 'ertad_mobile_csrf_token';
+  static const String _refreshTokenKey = 'ertad_mobile_refresh_token';
 
   final Dio _dio;
   final FlutterSecureStorage _secureStorage;
   final bool _allowDevStepUp;
+  String? _cachedSessionToken;
+  String? _cachedCsrfToken;
+  String? _cachedRefreshToken;
+  Future<bool>? _refreshInFlight;
+  VoidCallback? onUnauthorized;
 
   MobileApiClient({
     String? baseUrl,
     Dio? dio,
     FlutterSecureStorage? secureStorage,
     @visibleForTesting bool? allowDevStepUp,
+    this.onUnauthorized,
   }) : _secureStorage =
            secureStorage ??
            const FlutterSecureStorage(aOptions: AndroidOptions()),
@@ -85,25 +92,70 @@ class MobileApiClient {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
-          final token = await _safeRead(_sessionTokenKey);
+          final token =
+              _cachedSessionToken ?? await _safeRead(_sessionTokenKey);
           if (token != null && token.isNotEmpty) {
+            _cachedSessionToken = token;
             options.headers['Authorization'] = 'Bearer $token';
           }
           final method = options.method.toUpperCase();
           if (method != 'GET' && method != 'HEAD' && method != 'OPTIONS') {
-            final csrf = await _safeRead(_csrfTokenKey);
+            final csrf = _cachedCsrfToken ?? await _safeRead(_csrfTokenKey);
             if (csrf != null && csrf.isNotEmpty) {
+              _cachedCsrfToken = csrf;
               options.headers['X-Mobile-CSRF'] = csrf;
             }
           }
           handler.next(options);
         },
-        onError: (error, handler) {
-          if (error.response?.statusCode == 401) {
+        onError: (error, handler) async {
+          final status = error.response?.statusCode;
+          if (status == 429 &&
+              error.requestOptions.method.toUpperCase() == 'GET' &&
+              error.requestOptions.extra['_retried429'] != true) {
+            final rawRetry = error.response?.headers.value('retry-after');
+            final secs = int.tryParse(rawRetry ?? '');
+            final delayMs = secs != null
+                ? (secs * 1000).clamp(500, 3000)
+                : 1200;
+            await Future<void>.delayed(Duration(milliseconds: delayMs));
+            try {
+              final opts = error.requestOptions;
+              opts.extra['_retried429'] = true;
+              final response = await _dio.fetch<dynamic>(opts);
+              handler.resolve(response);
+              return;
+            } catch (_) {
+              // Fall through to standard error handling.
+            }
+          }
+          if (status == 401) {
             final reqPath = error.requestOptions.path;
-            if (!reqPath.endsWith('/mobile/dev/login') &&
-                !reqPath.contains('/mobile/m4/')) {
-              clearStoredSession().ignore();
+            final isPublicAuthEndpoint =
+                reqPath.endsWith('/mobile/dev/login') ||
+                reqPath.endsWith('/mobile/m4/google/login') ||
+                reqPath.endsWith('/mobile/m4/google/config') ||
+                reqPath.endsWith('/mobile/auth/refresh');
+            if (!isPublicAuthEndpoint) {
+              if (error.requestOptions.extra['_retriedAuth'] != true &&
+                  await _tryRefreshSession()) {
+                try {
+                  final opts = error.requestOptions;
+                  opts.extra['_retriedAuth'] = true;
+                  opts.headers.remove('Authorization');
+                  opts.headers.remove('X-Mobile-CSRF');
+                  final retried = await _dio.fetch<dynamic>(opts);
+                  handler.resolve(retried);
+                  return;
+                } catch (retryError) {
+                  if (retryError is DioException) {
+                    handler.next(retryError);
+                    return;
+                  }
+                }
+              }
+              await clearStoredSession();
+              onUnauthorized?.call();
             }
           }
           handler.next(error);
@@ -117,25 +169,67 @@ class MobileApiClient {
       return await _secureStorage.read(key: key);
     } catch (e) {
       debugPrint('[MobileApiClient] SecureStorage read failed for $key: $e');
-      try {
-        await _secureStorage.delete(key: key);
-      } catch (_) {}
       return null;
     }
   }
 
   Future<bool> hasStoredSession() async {
-    final token = await _safeRead(_sessionTokenKey);
-    return token != null && token.isNotEmpty;
+    final token = _cachedSessionToken ?? await _safeRead(_sessionTokenKey);
+    if (token != null && token.isNotEmpty) {
+      _cachedSessionToken = token;
+      return true;
+    }
+    return false;
   }
 
   Future<void> clearStoredSession() async {
+    _cachedSessionToken = null;
+    _cachedCsrfToken = null;
+    _cachedRefreshToken = null;
     try {
       await _secureStorage.delete(key: _sessionTokenKey);
     } catch (_) {}
     try {
       await _secureStorage.delete(key: _csrfTokenKey);
     } catch (_) {}
+    try {
+      await _secureStorage.delete(key: _refreshTokenKey);
+    } catch (_) {}
+  }
+
+  Future<bool> _tryRefreshSession() {
+    final inflight = _refreshInFlight;
+    if (inflight != null) return inflight;
+    final run = () async {
+      final refreshToken =
+          _cachedRefreshToken ?? await _safeRead(_refreshTokenKey);
+      if (refreshToken == null || refreshToken.isEmpty) {
+        return false;
+      }
+      _cachedRefreshToken = refreshToken;
+      try {
+        final res = await _dio.post<Map<String, dynamic>>(
+          '/mobile/auth/refresh',
+          data: <String, dynamic>{'refreshToken': refreshToken},
+        );
+        final body = res.data;
+        if (body == null ||
+            body['sessionToken'] == null ||
+            body['csrfToken'] == null) {
+          return false;
+        }
+        await _saveSessionTokens(body);
+        return true;
+      } catch (_) {
+        return false;
+      }
+    }();
+    _refreshInFlight = run;
+    return run.whenComplete(() {
+      if (identical(_refreshInFlight, run)) {
+        _refreshInFlight = null;
+      }
+    });
   }
 
   Never _rethrow(Object error) {
@@ -187,6 +281,26 @@ class MobileApiClient {
     }
   }
 
+  Future<void> _saveSessionTokens(Map<String, dynamic> body) async {
+    final token = body['sessionToken'] as String?;
+    final csrf = body['csrfToken'] as String?;
+    final refresh = body['refreshToken'] as String?;
+    if (token == null || csrf == null) {
+      throw const MobileApiException(
+        code: 'INVALID_SESSION',
+        message: 'Session response incomplete',
+      );
+    }
+    _cachedSessionToken = token;
+    _cachedCsrfToken = csrf;
+    await _secureStorage.write(key: _sessionTokenKey, value: token);
+    await _secureStorage.write(key: _csrfTokenKey, value: csrf);
+    if (refresh != null && refresh.isNotEmpty) {
+      _cachedRefreshToken = refresh;
+      await _secureStorage.write(key: _refreshTokenKey, value: refresh);
+    }
+  }
+
   Future<Map<String, dynamic>> devLogin(String personaId) async {
     try {
       final res = await _dio.post<Map<String, dynamic>>(
@@ -194,17 +308,30 @@ class MobileApiClient {
         data: <String, dynamic>{'personaId': personaId},
       );
       final body = res.data ?? const {};
-      final token = body['sessionToken'] as String?;
-      final csrf = body['csrfToken'] as String?;
-      if (token == null || csrf == null) {
-        throw const MobileApiException(
-          code: 'INVALID_SESSION',
-          message: 'Session response incomplete',
-        );
-      }
-      await _secureStorage.write(key: _sessionTokenKey, value: token);
-      await _secureStorage.write(key: _csrfTokenKey, value: csrf);
+      await _saveSessionTokens(body);
       return Map<String, dynamic>.from(body['persona'] as Map? ?? const {});
+    } catch (e) {
+      _rethrow(e);
+    }
+  }
+
+  /// Authenticates an isolated member session directly from a verified Google OIDC ID token.
+  Future<Map<String, dynamic>> loginWithGoogle(
+    String idToken, {
+    String? emailHint,
+  }) async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/mobile/m4/google/login',
+        data: <String, dynamic>{
+          'idToken': idToken,
+          if (emailHint != null && emailHint.trim().isNotEmpty)
+            'emailHint': emailHint.trim(),
+        },
+      );
+      final body = Map<String, dynamic>.from(res.data ?? const {});
+      await _saveSessionTokens(body);
+      return body;
     } catch (e) {
       _rethrow(e);
     }
@@ -1122,8 +1249,8 @@ class MobileApiClient {
     String? deviceId,
     required bool sodCscaVerified,
     required String citizenshipCountry,
-    required double livenessScore,
-    required double faceMatchScore,
+    double? livenessScore,
+    double? faceMatchScore,
     required String personSubjectKey,
     String documentKind = 'eid_card',
     String? biometricTemplate,
@@ -1141,8 +1268,8 @@ class MobileApiClient {
           'deviceId': ?deviceId,
           'sodCscaVerified': sodCscaVerified,
           'citizenshipCountry': citizenshipCountry,
-          'livenessScore': livenessScore,
-          'faceMatchScore': faceMatchScore,
+          'livenessScore': ?livenessScore,
+          'faceMatchScore': ?faceMatchScore,
           'personSubjectKey': personSubjectKey,
           'documentKind': documentKind,
           'biometricTemplate': ?biometricTemplate,
@@ -1166,23 +1293,31 @@ class MobileApiClient {
 
   /// Re-authenticates a verified member against their stored encrypted biometric template (`/mobile/m4/biometric/reauth`).
   Future<Map<String, dynamic>> reauthBiometric({
-    required double livenessScore,
-    required double faceMatchScore,
+    double? livenessScore,
+    double? faceMatchScore,
     String? deviceId,
     String? platform,
     String? selfieBase64,
+    String? attestationToken,
+    String? attestationNonce,
+    String? attestationProvider,
   }) async {
     try {
       final res = await _dio.post<Map<String, dynamic>>(
         '/mobile/m4/biometric/reauth',
         data: <String, dynamic>{
-          'livenessScore': livenessScore,
-          'faceMatchScore': faceMatchScore,
+          'livenessScore': ?livenessScore,
+          'faceMatchScore': ?faceMatchScore,
           if (deviceId != null && deviceId.trim().isNotEmpty)
             'deviceId': deviceId.trim(),
           'platform': ?platform,
           if (selfieBase64 != null && selfieBase64.isNotEmpty)
             'selfieBase64': selfieBase64,
+          if (attestationToken != null && attestationToken.isNotEmpty)
+            'attestationToken': attestationToken,
+          if (attestationNonce != null && attestationNonce.isNotEmpty)
+            'attestationNonce': attestationNonce,
+          'attestationProvider': ?attestationProvider,
         },
       );
       return Map<String, dynamic>.from(res.data ?? const {});
@@ -1489,6 +1624,19 @@ class MobileApiClient {
         '/mobile/territory/catalogue',
       );
       return Map<String, dynamic>.from(res.data ?? const {});
+    } catch (e) {
+      _rethrow(e);
+    }
+  }
+
+  /// Discovers active organizations with published admission-open groups (`/mobile/territory/organizations`).
+  Future<List<Map<String, dynamic>>> fetchDiscoverableOrganizations() async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/mobile/territory/organizations',
+      );
+      final raw = (res.data?['items'] as List? ?? const []);
+      return raw.whereType<Map>().map(Map<String, dynamic>.from).toList();
     } catch (e) {
       _rethrow(e);
     }

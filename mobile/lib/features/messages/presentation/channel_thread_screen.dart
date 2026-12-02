@@ -329,7 +329,8 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
           err is MobileApiException &&
           (err.statusCode == null || err.statusCode == 0);
       if (isNetworkFailure && stagedBytes == null && text.isNotEmpty) {
-        await OfflineActionQueue().enqueue(
+        final memberNs = ref.read(shellSessionProvider).memberNamespace;
+        await OfflineActionQueue(namespace: memberNs).enqueue(
           OfflineQueuedAction(
             idempotencyKey: api.newIdempotencyKey(),
             kind: 'channel_post',

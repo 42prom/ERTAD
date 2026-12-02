@@ -242,6 +242,33 @@ class StorageService {
     debugPrint('[Storage] Cleared all activity caches');
   }
 
+  /// Clears account-scoped identity, region, enrollment, and activity caches
+  /// while preserving the device's random installation identifier.
+  Future<void> clearAccountIdentity() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      for (final key in const [
+        _enrolledKey,
+        _firstNameKey,
+        _lastNameKey,
+        _birthDateKey,
+        _genderKey,
+        _regionsKey,
+        'activity_items',
+      ]) {
+        await prefs.remove(key);
+      }
+      for (final key in prefs.getKeys().toList()) {
+        if (key.startsWith(_activityKeyPrefix)) {
+          await prefs.remove(key);
+        }
+      }
+    } catch (_) {}
+    try {
+      await _secure.clearAccountIdentity();
+    } catch (_) {}
+  }
+
   /// Clear all stored data (both secure and preferences).
   /// This is a full logout - clears all user data including activity caches.
   Future<void> clearAll() async {

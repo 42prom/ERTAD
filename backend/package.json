@@ -5,10 +5,12 @@
   "main": "dist/index.js",
   "scripts": {
     "dev": "tsx watch ../scripts/dev-api.ts",
+    "dev:worker": "tsx watch src/worker.ts",
     "build": "tsc --noEmit && node ../scripts/build-api.mjs",
     "typecheck": "tsc --noEmit",
     "start": "node dist/index.js",
-    "test": "tsx --test tests/foundation.test.ts && npm run test:unit",
+    "worker": "node dist/worker.js",
+    "test": "tsx --test tests/foundation.test.ts tests/phase3-routers.test.ts && npm run test:unit",
     "test:unit": "jest --config jest.config.cjs --runInBand",
     "migrate": "tsx src/migrate.ts",
     "migrate:prod": "node dist/migrate.js"

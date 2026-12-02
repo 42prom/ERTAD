@@ -37,6 +37,7 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
   String? _localFullName;
   String? _localBirthDate;
   String? _localRegionCode;
+  String? _installationId;
 
   @override
   void initState() {
@@ -47,6 +48,7 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
   Future<void> _loadLocalIdentity() async {
     try {
       final storage = StorageService();
+      final installId = await storage.getOrCreateInstallationId();
       final first = (await storage.getFirstName() ?? '').trim();
       final last = (await storage.getLastName() ?? '').trim();
       final dob = await storage.getBirthDate();
@@ -60,8 +62,12 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
         dobFormatted = '$dd.$mm.${dob.year}';
       }
       final regionCode = regions.isNotEmpty ? regions.first : null;
-      if (fullName.isNotEmpty || dobFormatted != null || regionCode != null) {
+      if (installId.isNotEmpty ||
+          fullName.isNotEmpty ||
+          dobFormatted != null ||
+          regionCode != null) {
         setState(() {
+          _installationId = installId;
           _localFullName = fullName.isNotEmpty ? fullName : null;
           _localBirthDate = dobFormatted;
           _localRegionCode = regionCode;
@@ -75,7 +81,7 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
   Future<void> _pickRegion() async {
     HapticFeedback.selectionClick();
     final session = ref.read(shellSessionProvider);
-    if (session.isLiveConnected && !session.activeOrgId.startsWith('org-')) {
+    if (session.isLiveConnected) {
       await showTerritoryAdmissionSheet(context);
       return;
     }
@@ -219,7 +225,19 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
     );
     if (!mounted || code == null || code.isEmpty) return;
     try {
-      await ref.read(shellSessionProvider.notifier).redeemReferralCode(code);
+      String? targetOrgId = ref.read(shellSessionProvider).activeOrgId;
+      if (targetOrgId.isEmpty || targetOrgId.startsWith('org-')) {
+        final discovered = await ref
+            .read(mobileApiClientProvider)
+            .fetchDiscoverableOrganizations();
+        if (discovered.isEmpty) {
+          throw StateError('No discoverable organizations');
+        }
+        targetOrgId = discovered.first['id']?.toString() ?? '';
+      }
+      await ref
+          .read(shellSessionProvider.notifier)
+          .redeemReferralCode(code, organizationId: targetOrgId);
       if (!mounted) return;
       HapticFeedback.mediumImpact();
       ref
@@ -530,7 +548,10 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                 const SizedBox(height: 12),
 
                 if (isVerified && prof != null) ...[
-                  _ProfileHistoryCard(profile: prof),
+                  _ProfileHistoryCard(
+                    profile: prof,
+                    installationId: _installationId,
+                  ),
                   const SizedBox(height: 12),
                 ],
 
@@ -688,74 +709,79 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                           _editPhoneDialog(hasPhone: hasPhone);
                         },
                       ),
-                      if (personalCode.isNotEmpty) ...[
-                        Divider(height: 1, color: p.hairline),
-                        ListTile(
-                          minTileHeight: 56,
-                          leading: Icon(
-                            Icons.qr_code_2_rounded,
-                            color: p.primary,
-                          ),
-                          title: Text(
-                            personalCode,
-                            style: Theme.of(context).textTheme.titleSmall
-                                ?.copyWith(
-                                  fontFamily: 'monospace',
-                                  fontWeight: FontWeight.w700,
-                                  color: p.primary,
-                                ),
-                          ),
-                          subtitle: Text(
-                            shellTr(
-                              context,
-                              'profile_referral_title',
-                              fallback: 'My personal referral code',
+                      if (personalCode.isNotEmpty || session.isLiveConnected) ...[
+                        if (personalCode.isNotEmpty) ...[
+                          Divider(height: 1, color: p.hairline),
+                          ListTile(
+                            minTileHeight: 56,
+                            leading: Icon(
+                              Icons.qr_code_2_rounded,
+                              color: p.primary,
                             ),
-                            style: Theme.of(context).textTheme.bodySmall,
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                tooltip: shellTr(
-                                  context,
-                                  'copy',
-                                  fallback: 'Copy',
-                                ),
-                                onPressed: () {
-                                  HapticFeedback.lightImpact();
-                                  Clipboard.setData(
-                                    ClipboardData(text: personalCode),
-                                  );
-                                  ref
-                                      .read(ertadFeedbackProvider.notifier)
-                                      .showSuccess(
-                                        shellTr(
-                                          context,
-                                          'profile_code_copied',
-                                          fallback: 'Code copied',
-                                        ),
-                                      );
-                                },
-                                icon: const Icon(Icons.copy_rounded, size: 18),
+                            title: Text(
+                              personalCode,
+                              style: Theme.of(context).textTheme.titleSmall
+                                  ?.copyWith(
+                                    fontFamily: 'monospace',
+                                    fontWeight: FontWeight.w700,
+                                    color: p.primary,
+                                  ),
+                            ),
+                            subtitle: Text(
+                              shellTr(
+                                context,
+                                'profile_referral_title',
+                                fallback: 'My personal referral code',
                               ),
-                              IconButton(
-                                tooltip: shellTr(
-                                  context,
-                                  'profile_share_invite',
-                                  fallback: 'Share',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
+                            trailing: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  tooltip: shellTr(
+                                    context,
+                                    'copy',
+                                    fallback: 'Copy',
+                                  ),
+                                  onPressed: () {
+                                    HapticFeedback.lightImpact();
+                                    Clipboard.setData(
+                                      ClipboardData(text: personalCode),
+                                    );
+                                    ref
+                                        .read(ertadFeedbackProvider.notifier)
+                                        .showSuccess(
+                                          shellTr(
+                                            context,
+                                            'profile_code_copied',
+                                            fallback: 'Code copied',
+                                          ),
+                                        );
+                                  },
+                                  icon: const Icon(Icons.copy_rounded, size: 18),
                                 ),
-                                onPressed: () {
-                                  HapticFeedback.selectionClick();
-                                  SharePlus.instance.share(
-                                    ShareParams(text: 'ERTAD · $personalCode'),
-                                  );
-                                },
-                                icon: const Icon(Icons.share_rounded, size: 18),
-                              ),
-                            ],
+                                IconButton(
+                                  tooltip: shellTr(
+                                    context,
+                                    'profile_share_invite',
+                                    fallback: 'Share',
+                                  ),
+                                  onPressed: () {
+                                    HapticFeedback.selectionClick();
+                                    SharePlus.instance.share(
+                                      ShareParams(text: 'ERTAD · $personalCode'),
+                                    );
+                                  },
+                                  icon: const Icon(
+                                    Icons.share_rounded,
+                                    size: 18,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
-                        ),
+                        ],
                         Divider(height: 1, color: p.hairline),
                         ListTile(
                           minTileHeight: 50,
@@ -921,8 +947,7 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                 ],
 
                 // 3. Authorized local group workspace switcher & admission finder
-                if (session.isLiveConnected &&
-                    !session.activeOrgId.startsWith('org-')) ...[
+                if (session.isLiveConnected) ...[
                   const SizedBox(height: 14),
                   Text(
                     shellTr(
@@ -1257,8 +1282,9 @@ class _ProfileInfoRow extends StatelessWidget {
 
 class _ProfileHistoryCard extends StatelessWidget {
   final Map<String, dynamic> profile;
+  final String? installationId;
 
-  const _ProfileHistoryCard({required this.profile});
+  const _ProfileHistoryCard({required this.profile, this.installationId});
 
   String _shortDate(String? iso) {
     if (iso == null || iso.isEmpty) return '';
@@ -1392,10 +1418,9 @@ class _ProfileHistoryCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 6),
-            FutureBuilder<String>(
-              future: StorageService().getOrCreateInstallationId(),
-              builder: (context, snap) {
-                final currentId = snap.data;
+            Builder(
+              builder: (context) {
+                final currentId = installationId;
                 return Column(
                   children: devices
                       .take(5)

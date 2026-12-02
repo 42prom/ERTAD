@@ -169,22 +169,12 @@ export class BiometricService {
       );
       
       const keysMap: Record<string, string> = {};
-      const { getApiKeyEncryptionSecret } = require('../config/secrets');
-      const ENCRYPTION_KEY = getApiKeyEncryptionSecret();
-      const DERIVED_KEY = crypto.createHash('sha256').update(ENCRYPTION_KEY).digest();
+      const { decryptSensitiveValue } = await import('./secretEncryption');
 
-      keysResult.rows.forEach((row: any) => {
+      keysResult.rows.forEach((row: { key: string; value?: string }) => {
         if (row.value) {
           try {
-            const parts = row.value.split(':');
-            if (parts.length === 2) {
-              const iv = Buffer.from(parts[0], 'hex');
-              const encryptedText = parts[1];
-              const decipher = crypto.createDecipheriv('aes-256-cbc', DERIVED_KEY, iv);
-              let decrypted = decipher.update(encryptedText, 'hex', 'utf8');
-              decrypted += decipher.final('utf8');
-              keysMap[row.key] = decrypted;
-            }
+            keysMap[row.key] = decryptSensitiveValue(row.value);
           } catch (e) {
             console.error(`[BiometricService] Failed to decrypt ${row.key}:`, e);
           }

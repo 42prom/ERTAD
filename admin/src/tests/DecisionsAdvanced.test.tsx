@@ -147,6 +147,7 @@ describe("Decisions Step 4 controls", () => {
       id: "poll-1",
       candidateLabel: "Cand D",
     });
+    await screen.findByText("Action saved.");
 
     fireEvent.click(
       await screen.findByRole("button", { name: "Open: Synthetic election", exact: true }),

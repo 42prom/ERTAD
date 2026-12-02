@@ -197,8 +197,8 @@ export async function activateInvitation(input: unknown) {
   }
 }
 export function createInvitationsRouter() {
-  if (!['development', 'test'].includes(process.env.NODE_ENV ?? ''))
-    throw new Error('Invitation production enrollment is not enabled');
+  if (!['development', 'test', 'production'].includes(process.env.NODE_ENV ?? ''))
+    throw new Error('Invitation enrollment requires valid NODE_ENV');
   const router = Router();
   router.post('/confirm-email', createLoginLimits(), async (req, res, next) => {
     try {

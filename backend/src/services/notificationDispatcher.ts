@@ -1,7 +1,97 @@
+import { createHash } from 'node:crypto';
+import { GoogleAuth } from 'google-auth-library';
 import { pool } from '../db/client';
 import { decryptSensitiveValue } from './secretEncryption';
 
 export type DispatchChannel = 'push' | 'telegram' | 'whatsapp' | 'viber';
+
+export type PushTokenResolver = (credentials: {
+  client_email: string;
+  private_key: string;
+  project_id?: string;
+}) => Promise<string>;
+
+const pushAuthCache = new Map<string, GoogleAuth>();
+
+async function defaultPushTokenResolver(credentials: {
+  client_email: string;
+  private_key: string;
+  project_id?: string;
+}): Promise<string> {
+  const keyHash = createHash('sha256')
+    .update(`${credentials.client_email}\0${credentials.private_key}`)
+    .digest('hex');
+  let auth = pushAuthCache.get(keyHash);
+  if (!auth) {
+    auth = new GoogleAuth({
+      credentials: {
+        client_email: credentials.client_email,
+        private_key: credentials.private_key,
+        project_id: credentials.project_id,
+      },
+      scopes: ['https://www.googleapis.com/auth/firebase.messaging'],
+    });
+    pushAuthCache.set(keyHash, auth);
+  }
+  const client = await auth.getClient();
+  const tokenResponse = await client.getAccessToken();
+  const token = typeof tokenResponse === 'string' ? tokenResponse : tokenResponse?.token;
+  if (!token) throw new Error('FCM OAuth token unavailable');
+  return token;
+}
+
+/**
+ * Resolves either a raw OAuth bearer token or a Firebase Service Account JSON
+ * into a short-lived FCM HTTP v1 bearer token without logging secrets.
+ */
+export async function resolvePushBearerToken(
+  secret: string,
+  tokenResolver: PushTokenResolver = defaultPushTokenResolver
+): Promise<
+  | { ok: true; token: string }
+  | { ok: false; outcome: 'skipped' | 'retry' | 'failed'; error: string }
+> {
+  const trimmed = secret.trim();
+  if (!trimmed) {
+    return { ok: false, outcome: 'skipped', error: 'CHANNEL_CONFIG_OR_HANDLE_INCOMPLETE' };
+  }
+  if (!trimmed.startsWith('{')) {
+    return { ok: true, token: trimmed };
+  }
+
+  let parsed: { client_email?: unknown; private_key?: unknown; project_id?: unknown };
+  try {
+    parsed = JSON.parse(trimmed) as {
+      client_email?: unknown;
+      private_key?: unknown;
+      project_id?: unknown;
+    };
+  } catch {
+    return { ok: false, outcome: 'failed', error: 'FCM_CREDENTIALS_INVALID' };
+  }
+
+  const clientEmail = typeof parsed.client_email === 'string' ? parsed.client_email.trim() : '';
+  const privateKey =
+    typeof parsed.private_key === 'string' ? parsed.private_key.replace(/\\n/g, '\n').trim() : '';
+  const projectId = typeof parsed.project_id === 'string' ? parsed.project_id.trim() : undefined;
+
+  if (!clientEmail || !privateKey) {
+    return { ok: false, outcome: 'failed', error: 'FCM_CREDENTIALS_INVALID' };
+  }
+
+  try {
+    const token = await tokenResolver({
+      client_email: clientEmail,
+      private_key: privateKey,
+      project_id: projectId,
+    });
+    return token
+      ? { ok: true, token }
+      : { ok: false, outcome: 'retry', error: 'FCM_TOKEN_EXCHANGE_FAILED' };
+  } catch {
+    return { ok: false, outcome: 'retry', error: 'FCM_TOKEN_EXCHANGE_FAILED' };
+  }
+}
 
 export interface ClaimedDelivery {
   deliveryId: string;
@@ -138,7 +228,8 @@ export function buildChannelRequest(
 
 export async function dispatchSingleDelivery(
   item: ClaimedDelivery,
-  transport: HttpDispatchTransport = defaultTransport
+  transport: HttpDispatchTransport = defaultTransport,
+  tokenResolver: PushTokenResolver = defaultPushTokenResolver
 ): Promise<{ outcome: 'sent' | 'retry' | 'failed' | 'skipped'; error?: string; retrySeconds?: number }> {
   if (!item.secretCipher) {
     return { outcome: 'skipped', error: 'PROVIDER_SECRET_MISSING' };
@@ -152,7 +243,20 @@ export async function dispatchSingleDelivery(
     return { outcome: 'failed', error: 'CREDENTIAL_DECRYPT_FAILED' };
   }
 
-  const req = buildChannelRequest(item, secret, handle);
+  let requestSecret = secret;
+  if (item.channel === 'push') {
+    const resolved = await resolvePushBearerToken(secret, tokenResolver);
+    if (!resolved.ok) {
+      if (resolved.outcome === 'retry') {
+        const retrySeconds = Math.min(3600, 30 * Math.pow(2, Math.max(0, item.attempts - 1)));
+        return { outcome: 'retry', error: resolved.error, retrySeconds };
+      }
+      return { outcome: resolved.outcome, error: resolved.error };
+    }
+    requestSecret = resolved.token;
+  }
+
+  const req = buildChannelRequest(item, requestSecret, handle);
   if (!req) {
     return { outcome: 'skipped', error: 'CHANNEL_CONFIG_OR_HANDLE_INCOMPLETE' };
   }
@@ -178,7 +282,8 @@ export async function dispatchSingleDelivery(
  */
 export async function dispatchPendingNotifications(
   limit = 20,
-  transport: HttpDispatchTransport = defaultTransport
+  transport: HttpDispatchTransport = defaultTransport,
+  tokenResolver: PushTokenResolver = defaultPushTokenResolver
 ): Promise<DispatchSummary> {
   const summary: DispatchSummary = {
     claimed: 0,
@@ -196,7 +301,7 @@ export async function dispatchPendingNotifications(
   summary.claimed = items.length;
 
   for (const item of items) {
-    const result = await dispatchSingleDelivery(item, transport);
+    const result = await dispatchSingleDelivery(item, transport, tokenResolver);
     await pool.query(
       'SELECT ertad.complete_notification_delivery($1, $2, $3, $4)',
       [item.deliveryId, result.outcome, result.error ?? '', result.retrySeconds ?? 60]
@@ -212,27 +317,27 @@ export async function dispatchPendingNotifications(
 
 /**
  * Starts a non-overlapping background notification dispatcher loop.
- * Returns a stop() handle for clean shutdown.
+ * Returns an async stop() handle that waits for any in-flight batch on shutdown.
  */
-export function startNotificationDispatcher(intervalMs = 15000): () => void {
+export function startNotificationDispatcher(intervalMs = 15000): () => Promise<void> {
   let active = true;
-  let running = false;
+  let inflight: Promise<DispatchSummary> | null = null;
 
-  const timer = setInterval(async () => {
-    if (!active || running) return;
-    running = true;
-    try {
-      await dispatchPendingNotifications(20);
-    } catch {
-      // Transient DB errors are retried on next tick without leaking secrets.
-    } finally {
-      running = false;
-    }
+  const timer = setInterval(() => {
+    if (!active || inflight) return;
+    inflight = dispatchPendingNotifications(20)
+      .catch(() => ({ claimed: 0, sent: 0, retried: 0, failed: 0, skipped: 0 }))
+      .finally(() => {
+        inflight = null;
+      });
   }, intervalMs);
 
   timer.unref?.();
-  return () => {
+  return async () => {
     active = false;
     clearInterval(timer);
+    if (inflight) {
+      await inflight;
+    }
   };
 }
