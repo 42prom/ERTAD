@@ -96,6 +96,7 @@ services:
       S3_ACCESS_KEY: ${S3_ACCESS_KEY:-ertad_local}
       S3_SECRET_KEY: ${S3_SECRET_KEY:?Run npm run setup}
       WEB_ORIGIN: http://localhost:${ERTAD_WEB_PORT:-15173}
+      ERTAD_RUN_EMBEDDED_WORKERS: "false"
     depends_on:
       migrate: { condition: service_completed_successfully }
       redis: { condition: service_healthy }
@@ -106,6 +107,27 @@ services:
       timeout: 4s
       retries: 10
       start_period: 10s
+
+  worker:
+    <<: *app
+    profiles: [apps]
+    build: { context: ., dockerfile: backend/Dockerfile }
+    command: [node, backend/dist/worker.js]
+    environment:
+      NODE_ENV: development
+      HOST: 127.0.0.1
+      PORT: 13000
+      DATABASE_URL: postgresql://ertad_app:${APP_DB_PASSWORD:?Run npm run setup}@postgres:5432/ertad
+      REDIS_URL: redis://:${REDIS_PASSWORD:?Run npm run setup}@redis:6379/0
+      STORAGE_HEALTH_URL: http://storage:8333/healthz
+      WEB_ORIGIN: http://localhost:${ERTAD_WEB_PORT:-15173}
+      ERTAD_LOCAL_ADMIN: ${ERTAD_LOCAL_ADMIN:-true}
+      API_KEY_ENCRYPTION_SECRET: ${API_KEY_ENCRYPTION_SECRET:?Run npm run setup}
+      HMAC_LOOKUP_SECRET: ${HMAC_LOOKUP_SECRET:-}
+      ERTAD_WORKER_INTERVAL_MS: ${ERTAD_WORKER_INTERVAL_MS:-15000}
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
 
   admin:
     <<: *app

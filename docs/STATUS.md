@@ -2,6 +2,25 @@
 
 > Last updated: 2026-12-03 · Branch: `feat/ertad-development` · Not deployed to production
 
+## Architectural Refactoring Phase 3: Database Scalability, Production Boot & Ingress, Worker Isolation (Migration 96, 2026-12-03)
+
+- **DB Concurrency & Read-Path Optimization ([`0096_phase3_concurrency_and_lock_scope.sql`](../backend/db/foundation/0096_phase3_concurrency_and_lock_scope.sql), [`workspace.ts`](../backend/src/modules/governance/workspace.ts), [`channels.ts`](../backend/src/modules/communication/channels.ts), [`inbox.ts`](../backend/src/modules/communication/inbox.ts), [`territory.ts`](../backend/src/modules/organization/territory.ts)):**
+  - Added `ertad.org_scoped_lock` and removed global `pg_advisory_xact_lock(752991884322001)` from all stored procedures in schema `ertad` (0 functions remaining; audit hash-chain serialization stays scoped to `SecurityService._writeAuditEntry` on `audit_log` writes).
+  - Updated `v2:` CHECK constraints and PL/pgSQL mail/secret functions in `ertad` to accept both `v2:` and HKDF `v3:` ciphertexts.
+  - Eliminated double execution and read-only audit writes on `workspaceBootstrap` and read-only `channelCommand`, `inboxCommand`, and `territoryCommand` paths, and moved channels/inbox commands onto `retryDeadlockedTransaction`.
+- **Production Boot & Router Separation ([`config.ts`](../backend/src/config.ts), [`localAdmin.ts`](../backend/src/localAdmin.ts), [`router.ts`](../backend/src/modules/mobile/router.ts), [`invitations.ts`](../backend/src/modules/identity/invitations.ts), [`recovery.ts`](../backend/src/modules/identity/recovery.ts), [`index.ts`](../backend/src/index.ts)):**
+  - Enabled fail-closed `NODE_ENV=production` config in `readConfig()` requiring `ERTAD_PRODUCTION_READY=true`, HTTPS `WEB_ORIGIN`, distinct 32+ char `API_KEY_ENCRYPTION_SECRET` and `HMAC_LOOKUP_SECRET`, and forbidding all dev/synthetic bypass flags.
+  - Added `createAdminApiRouter` and `createMobileApiRouter` so production mounts force MFA and return `404` on `/demo/*` and `/dev/*`, decoupled `createInvitationsRouter` / `createRecoveryRouter` from development-only checks, and gated embedded API workers via `config.runEmbeddedWorkers` (`false` in production by default).
+- **Worker Process Isolation & Production Ingress ([`worker.ts`](../backend/src/worker.ts), [`notificationDispatcher.ts`](../backend/src/services/notificationDispatcher.ts), [`build-api.mjs`](../scripts/build-api.mjs), [`compose.yaml`](../compose.yaml), [`nginx.conf`](../admin/nginx.conf), [`production-ingress.md`](operations/production-ingress.md)):**
+  - Built standalone `backend/dist/worker.js` running `startSecurityMailWorker` and async-stop `startNotificationDispatcher` cleanly on `SIGTERM`/`SIGINT`, and added dedicated `worker` service + `ERTAD_RUN_EMBEDDED_WORKERS: "false"` on `backend` in `compose.yaml`.
+  - Updated `admin/nginx.conf` with unbuffered HTTP/1.1 SSE streaming on `/api/v1/(admin|mobile)/stream` and `client_max_body_size 4m` on `/api/v1/mobile/m4/biometric/`, alongside operational documentation in `docs/operations/production-ingress.md`.
+- **Verified evidence (2026-12-03, after final edits):**
+  - Applied migration `0096` to local Postgres (`remaining_locks=0`); `npm run test:workspace` PASS (`4/4` checks against fresh migrated DB).
+  - `docker compose config -q` and `docker compose --profile apps config -q` PASS.
+  - `npm run check` PASS (ESM tests `5/5` including [`phase3-routers.test.ts`](../backend/tests/phase3-routers.test.ts), Jest `30/30` suites / `246/246` tests including [`phase3-scalability.test.ts`](../backend/tests/phase3-scalability.test.ts), Admin Vitest `60/60`, scripts `12/12`, built `backend/dist/worker.js`), `npm run check:workspace` PASS (`951` eligible paths).
+  - Live `npm run smoke` PASS (`13000`/`15173` ready), Cloudflare tunnel `GET /api/v1/mobile/m4/google/config` (`200`), and DB check confirming `0` functions in `ertad` referencing `752991884322001`.
+  - Remaining planned refactoring work: **Phase 4** (remove legacy dead pages/routes, decompose god-components, `0082..0096` readiness gate).
+
 ## Architectural Refactoring Phase 2: Security & Trust Boundaries (Migration 95, 2026-12-03)
 
 - **HKDF Key Separation & Migration 0095 ([`secrets.ts`](../backend/src/config/secrets.ts), [`secretEncryption.ts`](../backend/src/services/secretEncryption.ts), [`0095_phase2_security_and_refresh.sql`](../backend/db/foundation/0095_phase2_security_and_refresh.sql), [`biometrics.ts`](../backend/src/services/biometrics.ts)):**

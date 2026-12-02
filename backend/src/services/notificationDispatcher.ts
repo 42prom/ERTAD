@@ -317,27 +317,27 @@ export async function dispatchPendingNotifications(
 
 /**
  * Starts a non-overlapping background notification dispatcher loop.
- * Returns a stop() handle for clean shutdown.
+ * Returns an async stop() handle that waits for any in-flight batch on shutdown.
  */
-export function startNotificationDispatcher(intervalMs = 15000): () => void {
+export function startNotificationDispatcher(intervalMs = 15000): () => Promise<void> {
   let active = true;
-  let running = false;
+  let inflight: Promise<DispatchSummary> | null = null;
 
-  const timer = setInterval(async () => {
-    if (!active || running) return;
-    running = true;
-    try {
-      await dispatchPendingNotifications(20);
-    } catch {
-      // Transient DB errors are retried on next tick without leaking secrets.
-    } finally {
-      running = false;
-    }
+  const timer = setInterval(() => {
+    if (!active || inflight) return;
+    inflight = dispatchPendingNotifications(20)
+      .catch(() => ({ claimed: 0, sent: 0, retried: 0, failed: 0, skipped: 0 }))
+      .finally(() => {
+        inflight = null;
+      });
   }, intervalMs);
 
   timer.unref?.();
-  return () => {
+  return async () => {
     active = false;
     clearInterval(timer);
+    if (inflight) {
+      await inflight;
+    }
   };
 }

@@ -138,24 +138,29 @@ function requireMobileBearer(req: Request, _res: Response, next: NextFunction): 
     .catch(next);
 }
 
-export function createLocalMobileRouter(
+export interface MobileRouterOptions {
+  enableDevBridge?: boolean;
+  devReader?: () => MobileDevAccess | null;
+}
+
+export function createMobileApiRouter(
   origin: string,
-  devReader: () => MobileDevAccess | null = defaultDevReader
+  options: MobileRouterOptions = {}
 ): Router {
-  if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test') {
-    throw new Error('Local mobile dev bridge is restricted to development/test environments');
-  }
+  const isProd = process.env.NODE_ENV === 'production';
+  const devEnabled = !isProd && (options.enableDevBridge ?? process.env.ERTAD_LOCAL_ADMIN === 'true');
+  const devReader = options.devReader ?? defaultDevReader;
 
   const router = Router();
-  const devEnabled = process.env.ERTAD_LOCAL_ADMIN === 'true';
 
   router.use((_req, res, next) => {
     res.setHeader('Cache-Control', 'no-store');
     next();
   });
 
-  // Scoped development persona switcher (strictly excludes council/regional/platform accounts).
-  router.get('/dev/personas', (req, res) => {
+  if (devEnabled) {
+    // Scoped development persona switcher (strictly excludes council/regional/platform accounts).
+    router.get('/dev/personas', (req, res) => {
     if (!devEnabled || !isLoopbackHostOrPeer(req)) {
       res.status(404).json({ error: { code: 'NOT_FOUND' } });
       return;
@@ -250,7 +255,12 @@ export function createLocalMobileRouter(
     } catch (error) {
       next(error);
     }
-  });
+    });
+  } else {
+    router.use('/dev', (_req, res) => {
+      res.status(404).json({ error: { code: 'NOT_FOUND' } });
+    });
+  }
 
   // Public Google OIDC discovery & isolated Google sign-in (maps each Google `sub` to its own member)
   router.get('/m4/google/config', async (_req, res, next) => {
@@ -339,34 +349,36 @@ export function createLocalMobileRouter(
     }
   });
 
-  router.post('/dev/logout', async (req, res, next) => {
-    try {
-      await revokeAdminSession(req.adminSession!.sessionId);
-      res.json({ ok: true });
-    } catch (error) {
-      next(error);
-    }
-  });
-
-  // Development-only step-up confirmation for testing 428 -> action flows without faking production auth.
-  router.post('/dev/step-up', async (req, res, next) => {
-    try {
-      if (!devEnabled || !isLoopbackHostOrPeer(req)) {
-        res.status(404).json({ error: { code: 'NOT_FOUND' } });
-        return;
+  if (devEnabled) {
+    router.post('/dev/logout', async (req, res, next) => {
+      try {
+        await revokeAdminSession(req.adminSession!.sessionId);
+        res.json({ ok: true });
+      } catch (error) {
+        next(error);
       }
-      const fixture = devReader();
-      const persona = fixture?.personas.find((p) => p.id === req.adminUser?.id);
-      if (!persona) throw createError('Forbidden', 403);
-      await pool.query(
-        "UPDATE admin_sessions SET step_up_expires_at = LEAST(absolute_expires_at, clock_timestamp() + interval '5 minutes') WHERE id = $1 AND revoked_at IS NULL",
-        [req.adminSession!.sessionId]
-      );
-      res.json({ ok: true });
-    } catch (error) {
-      next(error);
-    }
-  });
+    });
+
+    // Development-only step-up confirmation for testing 428 -> action flows without faking production auth.
+    router.post('/dev/step-up', async (req, res, next) => {
+      try {
+        if (!isLoopbackHostOrPeer(req)) {
+          res.status(404).json({ error: { code: 'NOT_FOUND' } });
+          return;
+        }
+        const fixture = devReader();
+        const persona = fixture?.personas.find((p) => p.id === req.adminUser?.id);
+        if (!persona) throw createError('Forbidden', 403);
+        await pool.query(
+          "UPDATE admin_sessions SET step_up_expires_at = LEAST(absolute_expires_at, clock_timestamp() + interval '5 minutes') WHERE id = $1 AND revoked_at IS NULL",
+          [req.adminSession!.sessionId]
+        );
+        res.json({ ok: true });
+      } catch (error) {
+        next(error);
+      }
+    });
+  }
 
   // Member privacy disclosure & opt-in label management (migration 0070)
   router.get('/privacy', async (req, res, next) => {
@@ -500,5 +512,18 @@ export function createLocalMobileRouter(
   router.use('/m4', createMobileM4Router());
 
   return router;
+}
+
+export function createLocalMobileRouter(
+  origin: string,
+  devReader: () => MobileDevAccess | null = defaultDevReader
+): Router {
+  if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test') {
+    throw new Error('Local mobile dev bridge is restricted to development/test environments');
+  }
+  return createMobileApiRouter(origin, {
+    enableDevBridge: process.env.ERTAD_LOCAL_ADMIN === 'true',
+    devReader,
+  });
 }
 

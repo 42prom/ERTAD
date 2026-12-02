@@ -12,11 +12,16 @@ import { startNotificationDispatcher } from './services/notificationDispatcher.j
 import { attachRealtimeRedis, REALTIME_REDIS_CHANNEL } from './modules/communication/realtime.js';
 
 const config = readConfig();
-const localAdmin = process.env.ERTAD_LOCAL_ADMIN === 'true'
-  ? (await import('./localAdmin.js')).createLocalAdminRouter(config.webOrigin)
+const localAdmin = config.enableAdminApi
+  ? (await import('./localAdmin.js')).createAdminApiRouter(config.webOrigin, {
+      requireMfa: config.mode === 'production',
+      enableLocalDemo: config.mode !== 'production' && process.env.ERTAD_LOCAL_ADMIN === 'true',
+    })
   : undefined;
-const localMobile = process.env.ERTAD_LOCAL_ADMIN === 'true'
-  ? (await import('./modules/mobile/router.js')).createLocalMobileRouter(config.webOrigin)
+const localMobile = config.enableMobileApi
+  ? (await import('./modules/mobile/router.js')).createMobileApiRouter(config.webOrigin, {
+      enableDevBridge: config.mode !== 'production' && process.env.ERTAD_LOCAL_ADMIN === 'true',
+    })
   : undefined;
 const logger = pino({ level: 'info' });
 const pool = new pg.Pool({ connectionString: config.databaseUrl, max: 10, connectionTimeoutMillis: 1500, query_timeout: 1500, statement_timeout: 1500 });
@@ -70,18 +75,25 @@ const server = app.listen(config.port, config.host, (error?: Error) => {
   if (error) { logger.error('API could not bind configured address'); process.exit(1); }
   logger.info({ port: config.port }, 'ERTAD foundation listening');
 });
-const stopMail=localAdmin?startSecurityMailWorker(()=>logger.warn('Security mail processing unavailable')):async()=>{};
-const stopDispatcher=localAdmin?startNotificationDispatcher(15_000):()=>{};
+const stopMail = config.runEmbeddedWorkers
+  ? startSecurityMailWorker(() => logger.warn('Security mail processing unavailable'))
+  : async () => {};
+const stopDispatcher = config.runEmbeddedWorkers
+  ? startNotificationDispatcher(15_000)
+  : async () => {};
+if (config.enableAdminApi && !config.runEmbeddedWorkers) {
+  logger.info('Embedded workers disabled on API host; expect standalone worker process');
+}
 let stopping = false;
 const shutdown = () => {
   if (stopping) return;
   stopping = true;
-  stopDispatcher();
   const deadline = setTimeout(() => process.exit(1), 10_000).unref();
   server.close(() => {
     void Promise.allSettled([
       pool.end(),
-      ...(localAdmin ? [stopMail().then(()=>import('./db/client.js')).then(database => database.close())] : []),
+      stopDispatcher(),
+      ...(localAdmin ? [stopMail().then(() => import('./db/client.js')).then(database => database.close())] : []),
       Promise.resolve().then(() => { if (redis.isOpen) redis.destroy(); }),
       Promise.resolve().then(() => { if (realtimeSubscriber?.isOpen) realtimeSubscriber.destroy(); }),
     ])

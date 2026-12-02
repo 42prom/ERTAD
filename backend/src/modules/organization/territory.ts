@@ -76,17 +76,15 @@ export async function territoryCommand(
       const response = (
         await client.query('SELECT ertad.territory_command($1,$2,$3,$4,$5) AS result', params)
       ).rows[0].result;
+      if (isRead) {
+        return response.data;
+      }
       await SecurityService.logAuditEventInTransaction(client, 'TERRITORY_COMMAND', response.audit);
       await client.query('SELECT ertad.review_identity($1,$2,$3)', [
         session.sessionId,
         session.sessionTokenHash,
         requiresStepUp,
       ]);
-      if (isRead) {
-        return (
-          await client.query('SELECT ertad.territory_command($1,$2,$3,$4,$5) AS result', params)
-        ).rows[0].result.data;
-      }
       return response.data;
     });
 

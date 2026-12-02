@@ -19,23 +19,32 @@ import { createRealtimeRouter } from './modules/communication/realtime';
 import { createInvitationsRouter } from './modules/identity/invitations';
 import { createRecoveryRouter } from './modules/identity/recovery';
 
-export function createLocalAdminRouter(
+export interface AdminRouterOptions {
+  requireMfa?: boolean;
+  enableLocalDemo?: boolean;
+  demoReader?: () => unknown;
+  platformDemoReader?: () => unknown;
+}
+
+export function createAdminApiRouter(
   origin: string,
-  demoReader?: () => unknown,
-  platformDemoReader?: () => unknown
+  options: AdminRouterOptions = {}
 ) {
-  if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test') {
-    throw new Error('Local administrator access is unavailable outside development/tests');
-  }
+  const isProd = process.env.NODE_ENV === 'production';
+  const requireMfa = isProd ? true : (options.requireMfa ?? false);
+  const enableLocalDemo = !isProd && (options.enableLocalDemo ?? false);
+
   const router = Router();
   const origins = new Set([origin]);
-  const loopback = new URL(origin);
-  if (loopback.hostname === 'localhost' || loopback.hostname === '127.0.0.1') {
-    loopback.hostname = loopback.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
-    origins.add(loopback.origin);
-  }
-  if (process.env.ERTAD_TUNNEL === 'true' && process.env.ERTAD_TUNNEL_ORIGIN) {
-    origins.add(process.env.ERTAD_TUNNEL_ORIGIN);
+  if (!isProd) {
+    const loopback = new URL(origin);
+    if (loopback.hostname === 'localhost' || loopback.hostname === '127.0.0.1') {
+      loopback.hostname = loopback.hostname === 'localhost' ? '127.0.0.1' : 'localhost';
+      origins.add(loopback.origin);
+    }
+    if (process.env.ERTAD_TUNNEL === 'true' && process.env.ERTAD_TUNNEL_ORIGIN) {
+      origins.add(process.env.ERTAD_TUNNEL_ORIGIN);
+    }
   }
   router.use((req, res, next) => {
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && !origins.has(req.get('origin') ?? '')) {
@@ -46,10 +55,17 @@ export function createLocalAdminRouter(
     }
     next();
   });
-  // Local development still verifies the password, session, Origin and CSRF.
-  // Production startup is blocked; mandatory MFA for all web users is a release gate.
-  const auth = createAdminAuthRouter({ requireMfa: false, allowedOrigins: [...origins] });
-  router.use('/demo', createLocalDemoRouter(origin, auth, demoReader, platformDemoReader));
+  const auth = createAdminAuthRouter({ requireMfa, allowedOrigins: [...origins] });
+  if (enableLocalDemo) {
+    router.use(
+      '/demo',
+      createLocalDemoRouter(origin, auth, options.demoReader, options.platformDemoReader)
+    );
+  } else {
+    router.use('/demo', (_req, res) => {
+      res.status(404).json({ error: { code: 'NOT_FOUND' } });
+    });
+  }
   router.use('/auth', auth);
   router.use('/invitations', createInvitationsRouter());
   router.use('/recovery', createRecoveryRouter());
@@ -74,4 +90,20 @@ export function createLocalAdminRouter(
     })
   );
   return router;
+}
+
+export function createLocalAdminRouter(
+  origin: string,
+  demoReader?: () => unknown,
+  platformDemoReader?: () => unknown
+) {
+  if (process.env.NODE_ENV !== 'development' && process.env.NODE_ENV !== 'test') {
+    throw new Error('Local administrator access is unavailable outside development/tests');
+  }
+  return createAdminApiRouter(origin, {
+    requireMfa: false,
+    enableLocalDemo: true,
+    demoReader,
+    platformDemoReader,
+  });
 }
