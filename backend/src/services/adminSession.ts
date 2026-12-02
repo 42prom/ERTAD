@@ -34,6 +34,18 @@ const ABSOLUTE_TIMEOUT_SECONDS = boundedInteger(
   24 * 60 * 60
 );
 const MAX_CONCURRENT_SESSIONS = boundedInteger(process.env.ADMIN_MAX_CONCURRENT_SESSIONS, 3, 1, 10);
+const MOBILE_ACCESS_TTL_SECONDS = boundedInteger(
+  process.env.MOBILE_ACCESS_TTL_SECONDS,
+  30 * 60,
+  60,
+  60 * 60
+);
+const MOBILE_REFRESH_TTL_SECONDS = boundedInteger(
+  process.env.MOBILE_REFRESH_TTL_SECONDS,
+  30 * 24 * 60 * 60,
+  60 * 60,
+  90 * 24 * 60 * 60
+);
 
 export interface AdminSessionIdentity {
   sessionId: string;
@@ -200,11 +212,19 @@ export async function createMobileBearerSession(
   verifiedPasswordHash: string,
   verifiedEmail: string,
   clientLabel = 'ERTAD Mobile'
-): Promise<{ sessionToken: string; csrfToken: string }> {
+): Promise<{
+  sessionToken: string;
+  csrfToken: string;
+  refreshToken: string;
+  accessExpiresInSeconds: number;
+}> {
   const sessionToken = randomToken();
   const csrfToken = randomToken();
+  const refreshToken = randomToken();
   const tokenHash = sha256(sessionToken);
   const csrfTokenHash = sha256(csrfToken);
+  const refreshTokenHash = sha256(refreshToken);
+  let accessSeconds = MOBILE_ACCESS_TTL_SECONDS;
   await retryDeadlockedTransaction(async (client) => {
     const activeUser = await client.query(
       `SELECT id FROM admin_users WHERE id = $1 AND password_hash=$2 AND is_active = true
@@ -215,8 +235,11 @@ export async function createMobileBearerSession(
     if (!activeUser.rows[0]) throw createErrorWithCode('CREDENTIAL_CHANGED', 'Sign in again', 401);
     const policy = (await client.query('SELECT ertad.current_session_policy() AS policy')).rows[0]
       .policy;
-    const absoluteSeconds = policy?.absoluteSeconds ?? ABSOLUTE_TIMEOUT_SECONDS;
-    const idleSeconds = Math.min(policy?.idleSeconds ?? IDLE_TIMEOUT_SECONDS, absoluteSeconds);
+    const absoluteSeconds = Math.max(
+      MOBILE_ACCESS_TTL_SECONDS,
+      policy?.absoluteSeconds ?? ABSOLUTE_TIMEOUT_SECONDS
+    );
+    accessSeconds = Math.min(MOBILE_ACCESS_TTL_SECONDS, absoluteSeconds);
     await client.query(
       `DELETE FROM admin_sessions
         WHERE admin_user_id = $1
@@ -226,18 +249,22 @@ export async function createMobileBearerSession(
     await client.query(
       `INSERT INTO admin_sessions
          (admin_user_id, token_hash, csrf_token_hash, idle_expires_at,
-          absolute_expires_at, csrf_token_encrypted, policy_idle_seconds, policy_version, client_label, session_kind)
+          absolute_expires_at, csrf_token_encrypted, policy_idle_seconds, policy_version,
+          client_label, session_kind, refresh_token_hash, refresh_expires_at)
        VALUES ($1, $2, $3, NOW() + ($4 * INTERVAL '1 second'),
-               NOW() + ($5 * INTERVAL '1 second'), $6, $4, $7, $8, 'mobile')`,
+               NOW() + ($5 * INTERVAL '1 second'), $6, $4, $7,
+               $8, 'mobile', $9, NOW() + ($10 * INTERVAL '1 second'))`,
       [
         adminUserId,
         tokenHash,
         csrfTokenHash,
-        idleSeconds,
+        accessSeconds,
         absoluteSeconds,
         encryptSensitiveValue(csrfToken),
         policy?.version ?? null,
         clientLabel.slice(0, 64),
+        refreshTokenHash,
+        MOBILE_REFRESH_TTL_SECONDS,
       ]
     );
     await client.query(
@@ -256,7 +283,120 @@ export async function createMobileBearerSession(
       adminUserId,
     });
   });
-  return { sessionToken, csrfToken };
+  return { sessionToken, csrfToken, refreshToken, accessExpiresInSeconds: accessSeconds };
+}
+
+/**
+ * Single-use rotating refresh exchange for mobile sessions.
+ * Re-using a previously rotated refresh token revokes the active session immediately.
+ */
+export async function rotateMobileRefreshSession(rawRefreshToken: string): Promise<{
+  sessionToken: string;
+  csrfToken: string;
+  refreshToken: string;
+  accessExpiresInSeconds: number;
+  memberId: string;
+} | null> {
+  if (!rawRefreshToken || !/^[A-Za-z0-9_-]{43}$/.test(rawRefreshToken)) {
+    return null;
+  }
+  const incomingHash = sha256(rawRefreshToken);
+
+  return retryDeadlockedTransaction(async (client) => {
+    const active = await client.query<{
+      sessionId: string;
+      adminUserId: string;
+      memberId: string;
+      policyIdleSeconds: number | null;
+    }>(
+      `SELECT s.id AS "sessionId",
+              s.admin_user_id AS "adminUserId",
+              mu.id AS "memberId",
+              s.policy_idle_seconds AS "policyIdleSeconds"
+         FROM admin_sessions AS s
+         JOIN admin_users AS u ON u.id = s.admin_user_id
+         JOIN member_users AS mu ON mu.web_account_id = u.id
+        WHERE s.session_kind = 'mobile'
+          AND s.refresh_token_hash = $1
+          AND s.revoked_at IS NULL
+          AND s.refresh_expires_at > NOW()
+          AND u.is_active = true
+          AND (u.locked_until IS NULL OR u.locked_until <= NOW())
+          AND mu.status = 'active'
+          AND NOT ertad.web_account_held(u.id)
+          AND NOT ertad.is_platform_account(u.id)
+        FOR UPDATE OF s`,
+      [incomingHash]
+    );
+
+    const row = active.rows[0];
+    if (!row) {
+      const reused = await client.query<{ sessionId: string; adminUserId: string }>(
+        `SELECT id AS "sessionId", admin_user_id AS "adminUserId"
+           FROM admin_sessions
+          WHERE session_kind = 'mobile'
+            AND previous_refresh_token_hash = $1
+            AND revoked_at IS NULL
+          FOR UPDATE`,
+        [incomingHash]
+      );
+      const stolen = reused.rows[0];
+      if (stolen) {
+        await client.query(`UPDATE admin_sessions SET revoked_at = NOW() WHERE id = $1`, [
+          stolen.sessionId,
+        ]);
+        await SecurityService.logAuditEventInTransaction(client, 'MOBILE_REFRESH_REUSE_DETECTED', {
+          adminUserId: stolen.adminUserId,
+          details: { sessionId: stolen.sessionId },
+        });
+      }
+      return null;
+    }
+
+    const sessionToken = randomToken();
+    const csrfToken = randomToken();
+    const refreshToken = randomToken();
+    const accessSeconds = Math.min(
+      MOBILE_ACCESS_TTL_SECONDS,
+      row.policyIdleSeconds ?? MOBILE_ACCESS_TTL_SECONDS
+    );
+
+    await client.query(
+      `UPDATE admin_sessions
+          SET token_hash = $2,
+              csrf_token_hash = $3,
+              csrf_token_encrypted = $4,
+              previous_refresh_token_hash = $5,
+              refresh_token_hash = $6,
+              idle_expires_at = NOW() + ($7 * INTERVAL '1 second'),
+              absolute_expires_at = GREATEST(absolute_expires_at, NOW() + ($7 * INTERVAL '1 second')),
+              refresh_expires_at = NOW() + ($8 * INTERVAL '1 second'),
+              last_seen_at = NOW()
+        WHERE id = $1`,
+      [
+        row.sessionId,
+        sha256(sessionToken),
+        sha256(csrfToken),
+        encryptSensitiveValue(csrfToken),
+        incomingHash,
+        sha256(refreshToken),
+        accessSeconds,
+        MOBILE_REFRESH_TTL_SECONDS,
+      ]
+    );
+
+    await SecurityService.logAuditEventInTransaction(client, 'MOBILE_SESSION_REFRESHED', {
+      adminUserId: row.adminUserId,
+    });
+
+    return {
+      sessionToken,
+      csrfToken,
+      refreshToken,
+      accessExpiresInSeconds: accessSeconds,
+      memberId: row.memberId,
+    };
+  });
 }
 
 /** Authenticates an opaque bearer token for mobile API routes, excluding platform operators. */

@@ -10,6 +10,7 @@ import {
   authenticateMobileBearerSession,
   createMobileBearerSession,
   revokeAdminSession,
+  rotateMobileRefreshSession,
   verifyAdminCsrf,
 } from '../../services/adminSession';
 import { SecurityService } from '../../services/security';
@@ -28,7 +29,7 @@ import { createUnitRouter } from '../organization/units';
 import { createEvidenceRouter } from '../work/evidence';
 import { createMaterialFilesRouter } from '../work/materialFiles';
 import { createWorkRouter } from '../work/tasks';
-import { createLoginLimits } from '../security/securityLimits';
+import { createAuthenticatedUserLimits, createLoginLimits } from '../security/securityLimits';
 import {
   createMobileM4Router,
   mapM4Error,
@@ -234,6 +235,8 @@ export function createLocalMobileRouter(
       res.json({
         sessionToken: issued.sessionToken,
         csrfToken: issued.csrfToken,
+        refreshToken: issued.refreshToken,
+        accessExpiresInSeconds: issued.accessExpiresInSeconds,
         persona: {
           id: persona.id,
           memberId: persona.memberId,
@@ -272,10 +275,11 @@ export function createLocalMobileRouter(
             passwordHash: string;
             isNew: boolean;
           };
-        }>('SELECT ertad.mobile_google_oidc_login($1, $2, $3) AS account', [
+        }>('SELECT ertad.mobile_google_oidc_login($1, $2, $3, $4) AS account', [
           verified.googleSubHash,
           verified.emailHint,
           placeholderHash,
+          verified.legacyGoogleSubHash ?? null,
         ]);
         return q.rows[0]?.account;
       });
@@ -291,6 +295,8 @@ export function createLocalMobileRouter(
       res.json({
         sessionToken: issued.sessionToken,
         csrfToken: issued.csrfToken,
+        refreshToken: issued.refreshToken,
+        accessExpiresInSeconds: issued.accessExpiresInSeconds,
         isNew: Boolean(account.isNew),
         emailHint: verified.emailHint,
         memberId: account.memberId,
@@ -300,8 +306,29 @@ export function createLocalMobileRouter(
     }
   });
 
+  // Single-use rotating mobile refresh token exchange.
+  router.post('/auth/refresh', createLoginLimits(), async (req, res, next) => {
+    try {
+      const parsed = z
+        .object({ refreshToken: z.string().min(32).max(128) })
+        .strict()
+        .safeParse(req.body);
+      if (!parsed.success) {
+        throw createErrorWithCode('INVALID_REFRESH_TOKEN', 'Invalid refresh token', 400);
+      }
+      const rotated = await rotateMobileRefreshSession(parsed.data.refreshToken);
+      if (!rotated) {
+        throw createErrorWithCode('INVALID_REFRESH_TOKEN', 'Invalid or expired refresh token', 401);
+      }
+      res.json(rotated);
+    } catch (error) {
+      next(error);
+    }
+  });
+
   // Protected member/group-manager mobile API surface
   router.use(requireMobileBearer);
+  router.use(createAuthenticatedUserLimits());
 
   router.post('/logout', async (req, res, next) => {
     try {

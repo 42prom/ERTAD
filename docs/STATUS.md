@@ -2,6 +2,24 @@
 
 > Last updated: 2026-12-03 · Branch: `feat/ertad-development` · Not deployed to production
 
+## Architectural Refactoring Phase 2: Security & Trust Boundaries (Migration 95, 2026-12-03)
+
+- **HKDF Key Separation & Migration 0095 ([`secrets.ts`](../backend/src/config/secrets.ts), [`secretEncryption.ts`](../backend/src/services/secretEncryption.ts), [`0095_phase2_security_and_refresh.sql`](../backend/db/foundation/0095_phase2_security_and_refresh.sql), [`biometrics.ts`](../backend/src/services/biometrics.ts)):**
+  - Added `getHmacLookupSecret()` and upgraded `secretEncryption.ts` to derive HKDF-SHA256 `v3:` AES-256-GCM keys and domain-separated `deriveDomainHmacKey` / `computeLookupHmac` helpers while preserving backward-compatible `v2:` GCM and AES-CBC decryption.
+  - Applied migration `0095` to local Postgres (`ertad.admin_sessions` refresh token columns/indexes; 4-arg `ertad.mobile_google_oidc_login` with transparent legacy hash re-keying).
+- **Google OIDC Local JWKS & Rotating Mobile Refresh Tokens ([`m4Auth.ts`](../backend/src/modules/mobile/m4Auth.ts), [`adminSession.ts`](../backend/src/services/adminSession.ts), [`router.ts`](../backend/src/modules/mobile/router.ts), [`mobile_api_client.dart`](../mobile/lib/core/network/mobile_api_client.dart)):**
+  - Replaced remote `tokeninfo` lookup with local RS256 JWKS verification via `google-auth-library` `OAuth2Client.verifyIdToken` (`iss`, `aud`, `email_verified === true`).
+  - Replaced long-lived mobile bearer sessions with 30-minute access tokens + single-use rotating refresh tokens (`POST /api/v1/mobile/auth/refresh`) with reuse-detection session revocation and coalesced `401` retry in `MobileApiClient`.
+- **Biometric & Attestation Trust Boundaries ([`m4Auth.ts`](../backend/src/modules/mobile/m4Auth.ts), [`liveness_screen.dart`](../mobile/lib/screens/enrollment/liveness_screen.dart), [`test-m4-verification.ts`](../scripts/test-m4-verification.ts), local `biometric-service`):**
+  - Gated `dev-attest-*` behind explicit `ERTAD_ALLOW_DEV_ATTESTATION=true` and synthetic biometric payloads behind `ERTAD_ALLOW_SYNTHETIC_BIOMETRIC=true`; removed the hardcoded `verdict: 'strong'` device-binding bypass on `/biometric/reauth`, chunked peer-embedding dedup, enforced `BIOMETRIC_SERVICE_TOKEN` auth and image pixel/byte limits on local `biometric-service`, and wired `DeviceAttestationService.getAttestationEvidence(nonce)` in `LivenessScreen` without hardcoded `0.96`/`0.92` scores.
+- **Redis Rate Limiting & Policy Caching ([`redisRateLimitStore.ts`](../backend/src/modules/security/redisRateLimitStore.ts), [`securityLimits.ts`](../backend/src/modules/security/securityLimits.ts), [`app.ts`](../backend/src/app.ts), [`index.ts`](../backend/src/index.ts), [`router.ts`](../backend/src/modules/mobile/router.ts)):**
+  - Added Redis-backed `express-rate-limit` `Store` with graceful `MemoryStore` fallback, `createAuthenticatedUserLimits` (user + peer/edge key) on mobile authenticated routes, and 10s TTL `createCachedPolicyReader` (without caching rejections) for `current_security_limits()`, `current_network_policy()`, and `current_provider_policy()`.
+- **Verified evidence (2026-12-03, after final edits):**
+  - `flutter analyze` (`No issues found!`) and `flutter test` (`104/104` passed including `mobile/test/phase2_security_test.dart` `3/3`).
+  - `npm run check` PASS (`check:identity`, `tokens:check`, `typecheck --workspaces`, `eslint --max-warnings 0`, backend foundation `4/4`, Jest `29/29` suites / `243/243` tests including `phase2-security.test.ts` `6/6`, Admin Vitest `60/60` files, script tests `12/12`, workspace production builds); `npm run check:workspace` PASS (`946` eligible paths).
+  - Live local API (`http://127.0.0.1:13000/health/ready` `200`) and Cloudflare tunnel probes (`GET /api/v1/mobile/m4/google/config` `200`, `POST /api/v1/mobile/auth/refresh` `401 INVALID_REFRESH_TOKEN`) verified cleanly.
+  - Remaining planned refactoring phases: **Phase 3** (remove global DB advisory lock `752991884322001`, separate production boot & reverse-proxy ingress off Vite, worker process isolation) and **Phase 4** (remove legacy dead pages/routes, decompose god-components, `0082..0095` readiness gate).
+
 ## Architectural Refactoring Phase 1: Product Logic, Real-User Flow, Session Isolation & Admin Consistency (Migration 94, 2026-12-03)
 
 - **DB & Backend ([`0094_territory_org_discovery.sql`](../backend/db/foundation/0094_territory_org_discovery.sql), [`territory.ts`](../backend/src/modules/organization/territory.ts), [`m4Auth.ts`](../backend/src/modules/mobile/m4Auth.ts), [`integrations.ts`](../backend/src/modules/security/integrations.ts), [`platform.ts`](../backend/src/modules/security/platform.ts), [`phase1-contracts.test.ts`](../backend/tests/phase1-contracts.test.ts)):**

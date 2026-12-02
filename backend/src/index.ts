@@ -5,6 +5,8 @@ import pino from 'pino';
 import { createApp } from './app.js';
 import { readConfig } from './config.js';
 import { createNetworkControl } from './modules/security/networkControl.js';
+import { setRateLimitRedisClient } from './modules/security/redisRateLimitStore.js';
+import { createCachedPolicyReader } from './modules/security/securityLimits.js';
 import { startSecurityMailWorker } from './modules/identity/mailDelivery.js';
 import { startNotificationDispatcher } from './services/notificationDispatcher.js';
 import { attachRealtimeRedis, REALTIME_REDIS_CHANNEL } from './modules/communication/realtime.js';
@@ -33,9 +35,22 @@ if (realtimeSubscriber) {
     .catch(() => logger.warn({ dependency: 'redis-pubsub' }, 'pubsub subscription deferred'));
 }
 void redis.connect().catch(() => logger.error({ dependency: 'redis' }, 'connection failed'));
+setRateLimitRedisClient(redis);
+const readNetworkPolicy = createCachedPolicyReader(
+  async () => (await pool.query('SELECT ertad.current_network_policy() policy')).rows[0].policy,
+  10_000
+);
+const readSecurityLimits = createCachedPolicyReader(
+  async () => (await pool.query('SELECT ertad.current_security_limits() policy')).rows[0].policy,
+  10_000
+);
+const readProviderPolicy = createCachedPolicyReader(
+  async () => (await pool.query('SELECT ertad.current_provider_policy() policy')).rows[0].policy,
+  10_000
+);
 const network = process.env.ERTAD_NETWORK_CONTROL === 'true' ? createNetworkControl(
   process.env.ERTAD_PROXY_SECRET!, process.env.ERTAD_NETWORK_IP_KEY!,
-  async () => (await pool.query('SELECT ertad.current_network_policy() policy')).rows[0].policy,
+  readNetworkPolicy,
   process.env.ERTAD_COUNTRY_HEADERS_VERIFIED === 'true',
 ) : undefined;
 const app = createApp({
@@ -50,7 +65,7 @@ const app = createApp({
     const result = await fetch(config.storageHealthUrl, { signal: AbortSignal.timeout(1500) });
     if (!result.ok) throw new Error('Storage unavailable');
   },
-}, logger, config.webOrigin, localAdmin, network, localAdmin ? async () => (await pool.query('SELECT ertad.current_security_limits() policy')).rows[0].policy : undefined, localAdmin ? createProviderControl(async () => (await pool.query("SELECT ertad.current_provider_policy() policy")).rows[0].policy) : undefined, localMobile);
+}, logger, config.webOrigin, localAdmin, network, localAdmin ? readSecurityLimits : undefined, localAdmin ? createProviderControl(readProviderPolicy) : undefined, localMobile);
 const server = app.listen(config.port, config.host, (error?: Error) => {
   if (error) { logger.error('API could not bind configured address'); process.exit(1); }
   logger.info({ port: config.port }, 'ERTAD foundation listening');
