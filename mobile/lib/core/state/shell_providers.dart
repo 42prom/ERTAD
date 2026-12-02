@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../config/app_config.dart';
@@ -369,6 +370,7 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
   bool _refreshing = false;
   bool _pendingRefresh = false;
   int _contextGeneration = 0;
+  String? _capabilitiesOrgId;
 
   ShellSessionNotifier(
     this._api, {
@@ -407,9 +409,77 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
     };
   }
 
+  Future<void> resetLocalAccountState({bool logoutServer = false}) async {
+    _contextGeneration++;
+    _capabilitiesOrgId = null;
+    if (logoutServer) {
+      await _api.logout();
+      try {
+        await GoogleSignIn().signOut();
+      } catch (_) {}
+    } else {
+      await _api.clearStoredSession();
+    }
+    try {
+      await OfflineActionQueue().clear();
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_activeOrgPrefKey);
+      for (final key in prefs.getKeys().toList()) {
+        if (key.startsWith(_activeGroupPrefPrefix) ||
+            key.startsWith('ertad_offline_cache_') ||
+            key.startsWith('ertad_vote_receipt_')) {
+          await prefs.remove(key);
+        }
+      }
+    } catch (_) {}
+    state = const ShellSessionState(
+      organizations: <OrgContextSummary>[
+        OrgContextSummary(
+          id: 'org-tbilisi-saburtalo',
+          name: 'ERTAD',
+          unitName: 'Saburtalo Group',
+          roleLabel: 'Member',
+        ),
+      ],
+      activeOrgId: 'org-tbilisi-saburtalo',
+      devPersona: DevPersona.member,
+      hasManagerAuthority: false,
+      canCreateWork: false,
+      canCreateChannel: false,
+      canCreateDecision: false,
+      m4DeviceTrusted: true,
+      m4NeedsSelfieReauth: false,
+      isLiveConnected: false,
+      isOffline: false,
+    );
+  }
+
+  /// Authenticates an isolated member session using a Google OIDC ID token
+  /// after wiping any previous account's in-memory state and local caches.
+  Future<void> signInWithGoogleToken(
+    String idToken, {
+    String? emailHint,
+  }) async {
+    await resetLocalAccountState(logoutServer: false);
+    state = state.copyWith(isLoading: true, isOffline: false);
+    try {
+      await _api.loginWithGoogle(idToken, emailHint: emailHint);
+      await refreshWorkspace();
+    } catch (_) {
+      state = state.copyWith(isLoading: false);
+      rethrow;
+    }
+  }
+
   /// Connects using a local development persona session and loads real database state.
   Future<void> connectDevSession({DevPersona? targetPersona}) async {
-    state = state.copyWith(isLoading: true, isOffline: false);
+    final desired = targetPersona ?? state.devPersona;
+    await resetLocalAccountState(logoutServer: false);
+    state = state.copyWith(
+      isLoading: true,
+      isOffline: false,
+      devPersona: desired,
+    );
     try {
       final fetched = await _api.fetchDevPersonas();
       if (!fetched.enabled || fetched.personas.isEmpty) {
@@ -421,7 +491,6 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
         return;
       }
 
-      final desired = targetPersona ?? state.devPersona;
       final wireKind = desired == DevPersona.groupManager
           ? 'group_manager'
           : 'member';
@@ -595,6 +664,13 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
           test: (err) => err is MobileApiException && err.statusCode == 403,
         );
 
+        final bool loadCapabilities = _capabilitiesOrgId != orgId;
+        Future<List<Map<String, dynamic>>?> optionalCapability(
+          Future<List<Map<String, dynamic>>> request,
+        ) => request
+            .then<List<Map<String, dynamic>>?>((value) => value)
+            .catchError((_) => <Map<String, dynamic>>[]);
+
         final results = await Future.wait([
           allowBiometric403List(
             _api.fetchDecisions(
@@ -656,15 +732,19 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
           _api
               .fetchContributionPoints(organizationId: orgId)
               .catchError((_) => const <String, dynamic>{}),
-          _api
-              .fetchWorkUnits(organizationId: orgId)
-              .catchError((_) => <Map<String, dynamic>>[]),
-          _api
-              .fetchChannelUnits(organizationId: orgId)
-              .catchError((_) => <Map<String, dynamic>>[]),
-          _api
-              .fetchDecisionAudiences(organizationId: orgId)
-              .catchError((_) => <Map<String, dynamic>>[]),
+          loadCapabilities
+              ? optionalCapability(_api.fetchWorkUnits(organizationId: orgId))
+              : Future<List<Map<String, dynamic>>?>.value(null),
+          loadCapabilities
+              ? optionalCapability(
+                  _api.fetchChannelUnits(organizationId: orgId),
+                )
+              : Future<List<Map<String, dynamic>>?>.value(null),
+          loadCapabilities
+              ? optionalCapability(
+                  _api.fetchDecisionAudiences(organizationId: orgId),
+                )
+              : Future<List<Map<String, dynamic>>?>.value(null),
           _api
               .fetchMyTerritoryGroups(organizationId: orgId)
               .catchError((_) => const <String, dynamic>{}),
@@ -695,11 +775,21 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
         myWork = results[6] as List<Map<String, dynamic>>;
         historyWork = results[7] as List<Map<String, dynamic>>;
         final ptsPayload = results[8] as Map<String, dynamic>;
-        canCreateWork = (results[9] as List<Map<String, dynamic>>).isNotEmpty;
-        canCreateChannel =
-            (results[10] as List<Map<String, dynamic>>).isNotEmpty;
-        canCreateDecision =
-            (results[11] as List<Map<String, dynamic>>).isNotEmpty;
+        final rawWorkUnits = results[9] as List<Map<String, dynamic>>?;
+        final rawChannelUnits = results[10] as List<Map<String, dynamic>>?;
+        final rawDecisionAudiences = results[11] as List<Map<String, dynamic>>?;
+        canCreateWork = rawWorkUnits != null
+            ? rawWorkUnits.isNotEmpty
+            : state.canCreateWork;
+        canCreateChannel = rawChannelUnits != null
+            ? rawChannelUnits.isNotEmpty
+            : state.canCreateChannel;
+        canCreateDecision = rawDecisionAudiences != null
+            ? rawDecisionAudiences.isNotEmpty
+            : state.canCreateDecision;
+        if (loadCapabilities) {
+          _capabilitiesOrgId = orgId;
+        }
         final territoryPayload = results[12] as Map<String, dynamic>;
         pendingAdmissions =
             (territoryPayload['pendingAdmissions'] as List? ?? const [])
@@ -852,26 +942,32 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
         } catch (_) {
           // Referral summary enrichment is non-blocking.
         }
-        try {
-          final chList = await _api.fetchNotificationChannels();
-          state = state.copyWith(notificationChannels: chList);
-        } catch (_) {
-          // Notification channel enrichment is non-blocking.
-        }
-        try {
-          final prof = await _api.fetchMemberProfile();
-          state = state.copyWith(memberProfile: prof);
-        } catch (_) {
-          // Profile enrichment is non-blocking.
-        }
+      }
+      try {
+        final chList = await _api.fetchNotificationChannels();
+        state = state.copyWith(notificationChannels: chList);
+      } catch (_) {
+        // Notification channel enrichment is non-blocking.
+      }
+      try {
+        final prof = await _api.fetchMemberProfile();
+        state = state.copyWith(memberProfile: prof);
+      } catch (_) {
+        // Profile enrichment is non-blocking.
       }
       await OfflineActionQueue().flushDetailed(_api);
       final qCount = await OfflineActionQueue().count();
       if (runGeneration != _contextGeneration) return;
       state = state.copyWith(pendingOfflineActionsCount: qCount);
       await _persistOfflineSnapshot(orgId, resolvedGroupUnitId);
-    } catch (_) {
+    } catch (err) {
       if (runGeneration != _contextGeneration) return;
+      if (err is MobileApiException &&
+          err.statusCode == 429 &&
+          state.isLiveConnected) {
+        state = state.copyWith(isLoading: false);
+        return;
+      }
       await _restoreOfflineSnapshotIfEmpty(
         state.activeOrgId,
         state.activeGroupUnitId,
@@ -1086,41 +1182,7 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
     }
   }
 
-  Future<void> signOut() async {
-    _contextGeneration++;
-    await _api.logout();
-    try {
-      await OfflineActionQueue().clear();
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_activeOrgPrefKey);
-      for (final key in prefs.getKeys().toList()) {
-        if (key.startsWith(_activeGroupPrefPrefix) ||
-            key.startsWith('ertad_offline_cache_') ||
-            key.startsWith('ertad_vote_receipt_')) {
-          await prefs.remove(key);
-        }
-      }
-    } catch (_) {}
-    state = const ShellSessionState(
-      organizations: <OrgContextSummary>[
-        OrgContextSummary(
-          id: 'org-tbilisi-saburtalo',
-          name: 'ERTAD',
-          unitName: 'Saburtalo Group',
-          roleLabel: 'Member',
-        ),
-      ],
-      activeOrgId: 'org-tbilisi-saburtalo',
-      devPersona: DevPersona.member,
-      hasManagerAuthority: false,
-      canCreateWork: false,
-      canCreateChannel: false,
-      canCreateDecision: false,
-      m4DeviceTrusted: true,
-      m4NeedsSelfieReauth: false,
-      isLiveConnected: false,
-    );
-  }
+  Future<void> signOut() => resetLocalAccountState(logoutServer: true);
 
   Future<void> setDevPersona(DevPersona persona) async {
     state = state.copyWith(devPersona: persona);
@@ -1141,7 +1203,22 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       id: id,
       version: version,
     );
-    await refreshWorkspace();
+    try {
+      final inboxPayload = await _api.fetchInbox(
+        organizationId: state.activeOrgId,
+        view: 'all',
+      );
+      final items = (inboxPayload['items'] as List? ?? const [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList(growable: false);
+      final unread = (inboxPayload['unread'] as num?)?.toInt();
+      state = state.copyWith(
+        liveInboxItems: items,
+        unreadInboxCount: unread ?? state.unreadInboxCount,
+      );
+    } catch (_) {
+      // Avoid burst-refresh storms on single inbox read acknowledgements.
+    }
   }
 
   Future<Map<String, dynamic>?> openDirectChat(String peerId) async {

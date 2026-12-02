@@ -32,35 +32,32 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     setState(() => _busy = true);
     try {
       final notifier = ref.read(shellSessionProvider.notifier);
-      if (!kReleaseMode) {
-        await notifier.connectDevSession();
-      }
       final api = ref.read(mobileApiClientProvider);
 
-      String? serverClientId;
-      bool oidcEnabled = false;
-      try {
-        final cfg = await api.fetchGoogleOidcConfig();
-        oidcEnabled = cfg['enabled'] == true;
-        final androidId = cfg['androidClientId']?.toString().trim() ?? '';
-        final iosId = cfg['iosClientId']?.toString().trim() ?? '';
-        serverClientId = (!kIsWeb && Platform.isIOS && iosId.isNotEmpty)
-            ? iosId
-            : (androidId.isNotEmpty ? androidId : null);
-      } catch (_) {
-        // Non-blocking in offline/dev preview.
-      }
+      final cfg = await api.fetchGoogleOidcConfig();
+      final oidcEnabled = cfg['enabled'] == true;
+      final androidId = cfg['androidClientId']?.toString().trim() ?? '';
+      final iosId = cfg['iosClientId']?.toString().trim() ?? '';
+      final serverClientId = (!kIsWeb && Platform.isIOS && iosId.isNotEmpty)
+          ? iosId
+          : (androidId.isNotEmpty ? androidId : null);
 
       String? idToken;
+      String? emailHint;
       if (oidcEnabled || kReleaseMode) {
         final googleSignIn = GoogleSignIn(
           scopes: const ['email', 'openid'],
           serverClientId: serverClientId,
         );
+        // Clear cached Google Sign-In selection so switching accounts opens the picker.
+        try {
+          await googleSignIn.signOut();
+        } catch (_) {}
         final account = await googleSignIn.signIn();
         if (account == null) {
           return; // User cancelled Google picker
         }
+        emailHint = account.email;
         final auth = await account.authentication;
         idToken = auth.idToken;
         if (idToken == null || idToken.isEmpty) {
@@ -73,9 +70,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       }
 
       if (idToken != null && idToken.isNotEmpty) {
-        await api.bindGoogleIdentity(idToken);
+        await notifier.signInWithGoogleToken(idToken, emailHint: emailHint);
       }
-      await notifier.refreshWorkspace();
       if (!mounted) return;
       ref
           .read(ertadFeedbackProvider.notifier)

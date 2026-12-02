@@ -98,8 +98,28 @@ class MobileApiClient {
           }
           handler.next(options);
         },
-        onError: (error, handler) {
-          if (error.response?.statusCode == 401) {
+        onError: (error, handler) async {
+          final status = error.response?.statusCode;
+          if (status == 429 &&
+              error.requestOptions.method.toUpperCase() == 'GET' &&
+              error.requestOptions.extra['_retried429'] != true) {
+            final rawRetry = error.response?.headers.value('retry-after');
+            final secs = int.tryParse(rawRetry ?? '');
+            final delayMs = secs != null
+                ? (secs * 1000).clamp(500, 3000)
+                : 1200;
+            await Future<void>.delayed(Duration(milliseconds: delayMs));
+            try {
+              final opts = error.requestOptions;
+              opts.extra['_retried429'] = true;
+              final response = await _dio.fetch<dynamic>(opts);
+              handler.resolve(response);
+              return;
+            } catch (_) {
+              // Fall through to standard error handling.
+            }
+          }
+          if (status == 401) {
             final reqPath = error.requestOptions.path;
             if (!reqPath.endsWith('/mobile/dev/login') &&
                 !reqPath.contains('/mobile/m4/')) {
@@ -187,6 +207,19 @@ class MobileApiClient {
     }
   }
 
+  Future<void> _saveSessionTokens(Map<String, dynamic> body) async {
+    final token = body['sessionToken'] as String?;
+    final csrf = body['csrfToken'] as String?;
+    if (token == null || csrf == null) {
+      throw const MobileApiException(
+        code: 'INVALID_SESSION',
+        message: 'Session response incomplete',
+      );
+    }
+    await _secureStorage.write(key: _sessionTokenKey, value: token);
+    await _secureStorage.write(key: _csrfTokenKey, value: csrf);
+  }
+
   Future<Map<String, dynamic>> devLogin(String personaId) async {
     try {
       final res = await _dio.post<Map<String, dynamic>>(
@@ -194,17 +227,30 @@ class MobileApiClient {
         data: <String, dynamic>{'personaId': personaId},
       );
       final body = res.data ?? const {};
-      final token = body['sessionToken'] as String?;
-      final csrf = body['csrfToken'] as String?;
-      if (token == null || csrf == null) {
-        throw const MobileApiException(
-          code: 'INVALID_SESSION',
-          message: 'Session response incomplete',
-        );
-      }
-      await _secureStorage.write(key: _sessionTokenKey, value: token);
-      await _secureStorage.write(key: _csrfTokenKey, value: csrf);
+      await _saveSessionTokens(body);
       return Map<String, dynamic>.from(body['persona'] as Map? ?? const {});
+    } catch (e) {
+      _rethrow(e);
+    }
+  }
+
+  /// Authenticates an isolated member session directly from a verified Google OIDC ID token.
+  Future<Map<String, dynamic>> loginWithGoogle(
+    String idToken, {
+    String? emailHint,
+  }) async {
+    try {
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/mobile/m4/google/login',
+        data: <String, dynamic>{
+          'idToken': idToken,
+          if (emailHint != null && emailHint.trim().isNotEmpty)
+            'emailHint': emailHint.trim(),
+        },
+      );
+      final body = Map<String, dynamic>.from(res.data ?? const {});
+      await _saveSessionTokens(body);
+      return body;
     } catch (e) {
       _rethrow(e);
     }

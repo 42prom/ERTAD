@@ -206,7 +206,7 @@ function maskChannelHandle(raw?: string): string {
   return `${clean.slice(0, 3)}***${clean.slice(-2)}`;
 }
 
-function mapM4Error(error: unknown, next: NextFunction): void {
+export function mapM4Error(error: unknown, next: NextFunction): void {
   if (error instanceof z.ZodError) {
     next(new ReviewError(400, 'INVALID_REQUEST'));
     return;
@@ -225,6 +225,82 @@ function mapM4Error(error: unknown, next: NextFunction): void {
     return;
   }
   next(error);
+}
+
+export async function readGoogleOidcPublicConfig(): Promise<{
+  enabled: boolean;
+  androidClientId: string;
+  iosClientId: string;
+}> {
+  const q = await retryDeadlockedTransaction(async (client) => {
+    const r = await client.query<{
+      cfg: { enabled?: boolean; publicConfig?: Record<string, string> };
+    }>('SELECT ertad.get_google_oidc_runtime_config() AS cfg');
+    return r.rows[0]?.cfg;
+  });
+  const envClientId = process.env.GOOGLE_OIDC_CLIENT_ID?.trim() ?? '';
+  const androidClientId = q?.publicConfig?.androidClientId?.trim() || envClientId;
+  const iosClientId = q?.publicConfig?.iosClientId?.trim() || envClientId;
+  return {
+    enabled: Boolean(q?.enabled || envClientId),
+    androidClientId,
+    iosClientId,
+  };
+}
+
+export async function verifyGoogleOidcToken(
+  idToken: string,
+  emailHintInput?: string
+): Promise<{ googleSubHash: string; emailHint: string }> {
+  // In production, require a verified Google OIDC ID token (JWT with Google tokeninfo).
+  // In non-production dev mode, allow synthetic `dev-google-sub:<id>` for local simulation.
+  let subject = '';
+  let emailHint = '';
+  if (process.env.NODE_ENV !== 'production' && idToken.startsWith('dev-google-sub:')) {
+    subject = idToken;
+    emailHint = emailHintInput ? maskEmail(emailHintInput) : '';
+  } else {
+    const runtimeCfg = await retryDeadlockedTransaction(async (client) => {
+      const r = await client.query<{
+        cfg: { enabled?: boolean; publicConfig?: Record<string, string> };
+      }>('SELECT ertad.get_google_oidc_runtime_config() AS cfg');
+      return r.rows[0]?.cfg;
+    });
+    const allowedClientIds = new Set(
+      [
+        process.env.GOOGLE_OIDC_CLIENT_ID?.trim() ?? '',
+        runtimeCfg?.publicConfig?.androidClientId?.trim() ?? '',
+        runtimeCfg?.publicConfig?.iosClientId?.trim() ?? '',
+      ].filter(Boolean)
+    );
+    if (allowedClientIds.size === 0) {
+      throw new ReviewError(503, 'GOOGLE_OIDC_NOT_CONFIGURED');
+    }
+    const infoRes = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(idToken)}`,
+      { redirect: 'error', signal: AbortSignal.timeout(5000) }
+    );
+    if (!infoRes.ok) {
+      throw new ReviewError(401, 'INVALID_GOOGLE_TOKEN');
+    }
+    const info = (await infoRes.json()) as {
+      aud?: string;
+      sub?: string;
+      email?: string;
+      email_verified?: string;
+    };
+    if (!info.aud || !allowedClientIds.has(info.aud) || !info.sub || info.email_verified !== 'true') {
+      throw new ReviewError(401, 'INVALID_GOOGLE_TOKEN');
+    }
+    subject = info.sub;
+    emailHint = info.email ? maskEmail(info.email) : '';
+  }
+
+  const googleSubHash = createHmac('sha256', getApiKeyEncryptionSecret())
+    .update(`ertad-google-sub-v1\0${subject}`)
+    .digest('hex');
+
+  return { googleSubHash, emailHint };
 }
 
 /**
@@ -347,20 +423,7 @@ export function createMobileM4Router(): Router {
 
   router.get('/google/config', async (_req: Request, res: Response, next: NextFunction) => {
     try {
-      const q = await retryDeadlockedTransaction(async (client) => {
-        const r = await client.query<{
-          cfg: { enabled?: boolean; publicConfig?: Record<string, string> };
-        }>('SELECT ertad.get_google_oidc_runtime_config() AS cfg');
-        return r.rows[0]?.cfg;
-      });
-      const envClientId = process.env.GOOGLE_OIDC_CLIENT_ID?.trim() ?? '';
-      const androidClientId = q?.publicConfig?.androidClientId?.trim() || envClientId;
-      const iosClientId = q?.publicConfig?.iosClientId?.trim() || envClientId;
-      res.set('Cache-Control', 'no-store').json({
-        enabled: Boolean(q?.enabled || envClientId),
-        androidClientId,
-        iosClientId,
-      });
+      res.set('Cache-Control', 'no-store').json(await readGoogleOidcPublicConfig());
     } catch (error) {
       mapM4Error(error, next);
     }
@@ -370,54 +433,7 @@ export function createMobileM4Router(): Router {
     try {
       const session = req.adminSession!;
       const parsed = bindGoogleSchema.parse(req.body);
-
-      // In production, require a verified Google OIDC ID token (JWT with RS256/Google tokeninfo or JWKS).
-      // In non-production dev mode, allow synthetic `dev-google-sub:<id>` for local simulation.
-      let subject = '';
-      let emailHint = '';
-      if (process.env.NODE_ENV !== 'production' && parsed.idToken.startsWith('dev-google-sub:')) {
-        subject = parsed.idToken;
-        emailHint = parsed.emailHint ? maskEmail(parsed.emailHint) : '';
-      } else {
-        const runtimeCfg = await retryDeadlockedTransaction(async (client) => {
-          const r = await client.query<{
-            cfg: { enabled?: boolean; publicConfig?: Record<string, string> };
-          }>('SELECT ertad.get_google_oidc_runtime_config() AS cfg');
-          return r.rows[0]?.cfg;
-        });
-        const allowedClientIds = new Set(
-          [
-            process.env.GOOGLE_OIDC_CLIENT_ID?.trim() ?? '',
-            runtimeCfg?.publicConfig?.androidClientId?.trim() ?? '',
-            runtimeCfg?.publicConfig?.iosClientId?.trim() ?? '',
-          ].filter(Boolean)
-        );
-        if (allowedClientIds.size === 0) {
-          throw new ReviewError(503, 'GOOGLE_OIDC_NOT_CONFIGURED');
-        }
-        const infoRes = await fetch(
-          `https://oauth2.googleapis.com/tokeninfo?id_token=${encodeURIComponent(parsed.idToken)}`,
-          { redirect: 'error', signal: AbortSignal.timeout(5000) }
-        );
-        if (!infoRes.ok) {
-          throw new ReviewError(401, 'INVALID_GOOGLE_TOKEN');
-        }
-        const info = (await infoRes.json()) as {
-          aud?: string;
-          sub?: string;
-          email?: string;
-          email_verified?: string;
-        };
-        if (!info.aud || !allowedClientIds.has(info.aud) || !info.sub || info.email_verified !== 'true') {
-          throw new ReviewError(401, 'INVALID_GOOGLE_TOKEN');
-        }
-        subject = info.sub;
-        emailHint = info.email ? maskEmail(info.email) : '';
-      }
-
-      const googleSubHash = createHmac('sha256', getApiKeyEncryptionSecret())
-        .update(`ertad-google-sub-v1\0${subject}`)
-        .digest('hex');
+      const { googleSubHash, emailHint } = await verifyGoogleOidcToken(parsed.idToken, parsed.emailHint);
 
       const result = await retryDeadlockedTransaction(async (client) => {
         const q = await client.query<{ result: unknown }>(

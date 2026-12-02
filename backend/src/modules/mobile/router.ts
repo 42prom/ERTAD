@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Router, type NextFunction, type Request, type Response } from 'express';
@@ -27,7 +28,13 @@ import { createUnitRouter } from '../organization/units';
 import { createEvidenceRouter } from '../work/evidence';
 import { createMaterialFilesRouter } from '../work/materialFiles';
 import { createWorkRouter } from '../work/tasks';
-import { createMobileM4Router } from './m4Auth';
+import { createLoginLimits } from '../security/securityLimits';
+import {
+  createMobileM4Router,
+  mapM4Error,
+  readGoogleOidcPublicConfig,
+  verifyGoogleOidcToken,
+} from './m4Auth';
 
 const mobileDevCandidates = [
   fileURLToPath(new URL('../../../../.local/mobile-dev-access.json', import.meta.url)),
@@ -68,6 +75,12 @@ export type MobileDevAccess = z.infer<typeof mobileDevSchema>;
 
 const uuid = z.string().uuid();
 const privacyQuerySchema = z.object({ organizationId: uuid }).strict();
+const googleLoginSchema = z
+  .object({
+    idToken: z.string().min(16).max(8192),
+    emailHint: z.string().trim().email().max(160).optional(),
+  })
+  .strict();
 const privacyUpdateSchema = z
   .object({
     organizationId: uuid,
@@ -233,6 +246,57 @@ export function createLocalMobileRouter(
       });
     } catch (error) {
       next(error);
+    }
+  });
+
+  // Public Google OIDC discovery & isolated Google sign-in (maps each Google `sub` to its own member)
+  router.get('/m4/google/config', async (_req, res, next) => {
+    try {
+      res.set('Cache-Control', 'no-store').json(await readGoogleOidcPublicConfig());
+    } catch (error) {
+      mapM4Error(error, next);
+    }
+  });
+
+  router.post('/m4/google/login', createLoginLimits(), async (req, res, next) => {
+    try {
+      const parsed = googleLoginSchema.parse(req.body);
+      const verified = await verifyGoogleOidcToken(parsed.idToken, parsed.emailHint);
+      const placeholderHash = await bcrypt.hash(randomBytes(24).toString('base64url'), 12);
+      const account = await retryDeadlockedTransaction(async (client) => {
+        const q = await client.query<{
+          account: {
+            userId: string;
+            memberId: string;
+            email: string;
+            passwordHash: string;
+            isNew: boolean;
+          };
+        }>('SELECT ertad.mobile_google_oidc_login($1, $2, $3) AS account', [
+          verified.googleSubHash,
+          verified.emailHint,
+          placeholderHash,
+        ]);
+        return q.rows[0]?.account;
+      });
+      if (!account?.userId || !account?.passwordHash || !account?.email) {
+        throw createError('Invalid credentials', 401);
+      }
+      const issued = await createMobileBearerSession(
+        account.userId,
+        account.passwordHash,
+        account.email,
+        'ERTAD Mobile Google'
+      );
+      res.json({
+        sessionToken: issued.sessionToken,
+        csrfToken: issued.csrfToken,
+        isNew: Boolean(account.isNew),
+        emailHint: verified.emailHint,
+        memberId: account.memberId,
+      });
+    } catch (error) {
+      mapM4Error(error, next);
     }
   });
 

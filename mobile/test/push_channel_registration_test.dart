@@ -10,7 +10,11 @@ class _RecordingPushApiClient extends MobileApiClient {
   bool? lastEnabled;
   String? lastHandle;
   int calls = 0;
+  int bootstrapCalls = 0;
+  int inboxFetchCalls = 0;
   bool channelsCalled = false;
+  bool bootstrapThrows429 = false;
+  String activeAccount = 'accountA';
 
   @override
   Future<List<Map<String, dynamic>>> updateNotificationChannel({
@@ -33,7 +37,64 @@ class _RecordingPushApiClient extends MobileApiClient {
   }
 
   @override
+  Future<Map<String, dynamic>> loginWithGoogle(
+    String idToken, {
+    String? emailHint,
+  }) async {
+    activeAccount = idToken.contains('user-b') ? 'accountB' : 'accountA';
+    return <String, dynamic>{
+      'sessionToken': 'tok-$activeAccount',
+      'csrfToken': 'csrf-$activeAccount',
+      'isNew': true,
+    };
+  }
+
+  @override
+  Future<void> clearStoredSession() async {}
+
+  @override
+  Future<void> logout() async {}
+
+  @override
+  Future<void> markInboxRead({
+    required String organizationId,
+    required String source,
+    required String id,
+    required int version,
+  }) async {}
+
+  @override
+  Future<Map<String, dynamic>> fetchReferralSummary({
+    required String organizationId,
+  }) async => activeAccount == 'accountA'
+      ? const <String, dynamic>{'referralCode': 'ERTAD-USER-A'}
+      : const <String, dynamic>{};
+
+  @override
+  Future<Map<String, dynamic>> fetchContributionPoints({
+    required String organizationId,
+  }) async => activeAccount == 'accountA'
+      ? const <String, dynamic>{'balance': '150', 'entries': []}
+      : const <String, dynamic>{'balance': '0', 'entries': []};
+
+  @override
   Future<Map<String, dynamic>> fetchWorkspaceBootstrap() async {
+    bootstrapCalls += 1;
+    if (bootstrapThrows429) {
+      throw const MobileApiException(
+        statusCode: 429,
+        code: 'RATE_LIMITED',
+        message: 'Too many requests',
+      );
+    }
+    if (activeAccount == 'accountB') {
+      return const <String, dynamic>{
+        'units': <Map<String, dynamic>>[],
+        'groups': <Map<String, dynamic>>[],
+        'summary': <String, dynamic>{},
+        'inbox': <String, dynamic>{'unread': 0},
+      };
+    }
     return <String, dynamic>{
       'units': <Map<String, dynamic>>[
         <String, dynamic>{
@@ -103,7 +164,10 @@ class _RecordingPushApiClient extends MobileApiClient {
     required String organizationId,
     String view = 'all',
     String source = 'all',
-  }) async => const <String, dynamic>{'unread': 0, 'items': []};
+  }) async {
+    inboxFetchCalls += 1;
+    return const <String, dynamic>{'unread': 1, 'items': []};
+  }
 }
 
 void main() {
@@ -178,6 +242,74 @@ void main() {
         '11111111-1111-4111-8111-111111111111',
       );
       expect(notifier.state.liveChannels, isEmpty);
+    },
+  );
+
+  test(
+    'signInWithGoogleToken wipes previous account data before loading new session',
+    () async {
+      final api = _RecordingPushApiClient();
+      final notifier = ShellSessionNotifier(api, autoConnect: false);
+      addTearDown(notifier.dispose);
+
+      await notifier.refreshWorkspace();
+      expect(notifier.state.contributionBalance, '150');
+      expect(notifier.state.referralSummary?['referralCode'], 'ERTAD-USER-A');
+
+      await notifier.signInWithGoogleToken(
+        'dev-google-sub:user-b',
+        emailHint: 'second@example.com',
+      );
+
+      expect(notifier.state.isLiveConnected, isTrue);
+      expect(notifier.state.isOffline, isFalse);
+      expect(notifier.state.activeOrgId, 'org-tbilisi-saburtalo');
+      expect(notifier.state.groups, isEmpty);
+      expect(notifier.state.contributionBalance, '0');
+      expect(notifier.state.referralSummary, isNull);
+    },
+  );
+
+  test(
+    '429 rate limit during refresh keeps an already-live session online',
+    () async {
+      final api = _RecordingPushApiClient();
+      final notifier = ShellSessionNotifier(api, autoConnect: false);
+      addTearDown(notifier.dispose);
+
+      await notifier.refreshWorkspace();
+      expect(notifier.state.isLiveConnected, isTrue);
+      expect(notifier.state.isOffline, isFalse);
+
+      api.bootstrapThrows429 = true;
+      await notifier.refreshWorkspace();
+
+      expect(notifier.state.isLiveConnected, isTrue);
+      expect(notifier.state.isOffline, isFalse);
+      expect(notifier.state.isLoading, isFalse);
+    },
+  );
+
+  test(
+    'markInboxEntryRead updates inbox count without full bootstrap burst',
+    () async {
+      final api = _RecordingPushApiClient();
+      final notifier = ShellSessionNotifier(api, autoConnect: false);
+      addTearDown(notifier.dispose);
+
+      await notifier.refreshWorkspace();
+      final initialBootstrapCalls = api.bootstrapCalls;
+      final initialInboxCalls = api.inboxFetchCalls;
+
+      await notifier.markInboxEntryRead(
+        source: 'work',
+        id: '11111111-1111-4111-8111-111111111111',
+        version: 1,
+      );
+
+      expect(api.bootstrapCalls, initialBootstrapCalls);
+      expect(api.inboxFetchCalls, initialInboxCalls + 1);
+      expect(notifier.state.unreadInboxCount, 1);
     },
   );
 }
