@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import bcrypt from 'bcrypt';
@@ -29,9 +29,16 @@ import { createMaterialFilesRouter } from '../work/materialFiles';
 import { createWorkRouter } from '../work/tasks';
 import { createMobileM4Router } from './m4Auth';
 
-export const mobileDevFile = fileURLToPath(
-  new URL('../../../../.local/mobile-dev-access.json', import.meta.url)
-);
+const mobileDevCandidates = [
+  fileURLToPath(new URL('../../../../.local/mobile-dev-access.json', import.meta.url)),
+  fileURLToPath(new URL('../../.local/mobile-dev-access.json', import.meta.url)),
+];
+
+function resolveMobileDevFile(): string {
+  return mobileDevCandidates.find((candidate) => existsSync(candidate)) ?? mobileDevCandidates[0];
+}
+
+export const mobileDevFile = resolveMobileDevFile();
 
 export const mobileDevSchema = z
   .object({
@@ -71,7 +78,7 @@ const privacyUpdateSchema = z
 
 function defaultDevReader(): MobileDevAccess | null {
   try {
-    return mobileDevSchema.parse(JSON.parse(readFileSync(mobileDevFile, 'utf8')));
+    return mobileDevSchema.parse(JSON.parse(readFileSync(resolveMobileDevFile(), 'utf8')));
   } catch {
     return null;
   }

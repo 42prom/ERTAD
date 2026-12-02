@@ -45,6 +45,18 @@ import { type PlatformAccess } from "../api/platform";
 import { workspaceApi, type WorkspaceSummary } from "../api/workspace";
 import { useRealtimeStream, type RealtimeSignal } from "../api/realtime";
 
+function samePlatformAccess(
+  a: PlatformAccess | null | undefined,
+  b: PlatformAccess | null | undefined,
+): boolean {
+  if (!a || !b) return false;
+  return (
+    a.technicalAccount === b.technicalAccount &&
+    a.validUntil === b.validUntil &&
+    a.permissions.join("\0") === b.permissions.join("\0")
+  );
+}
+
 export default function Layout() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -68,10 +80,12 @@ export default function Layout() {
     summary: InboxSummary | null;
     error: boolean;
   } | null>(null);
-  const inboxSummary =
-    inboxState?.access === platformAccess ? inboxState?.summary : null;
+  const inboxSummary = samePlatformAccess(inboxState?.access, platformAccess)
+    ? inboxState?.summary
+    : null;
   const inboxError =
-    inboxState?.access === platformAccess && !!inboxState?.error;
+    samePlatformAccess(inboxState?.access, platformAccess) &&
+    !!inboxState?.error;
 
   const [reviewContexts, setReviewContexts] = useState<ReviewContext[] | null>(
     null,
@@ -117,12 +131,7 @@ export default function Layout() {
       if (!mountedRef.current || current !== bootstrapSequence.current) return;
       const technical = data.platformAccess;
       setPlatformAccess((prev) =>
-        prev &&
-        prev.technicalAccount === technical.technicalAccount &&
-        prev.validUntil === technical.validUntil &&
-        prev.permissions.join("\0") === technical.permissions.join("\0")
-          ? prev
-          : technical,
+        samePlatformAccess(prev, technical) ? prev : technical,
       );
       setUnitContexts(data.units);
       setMemberContexts(data.members);
@@ -300,7 +309,7 @@ export default function Layout() {
     setStepUpRequest(null);
     setStepUpPassword("");
     setStepUpError("");
-  }, [stepUpRequest]);
+  }, [stepUpRequest, setStepUpRequest, setStepUpPassword, setStepUpError]);
 
   useEffect(() => {
     if (!stepUpRequest) return;

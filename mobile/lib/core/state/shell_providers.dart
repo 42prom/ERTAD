@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../config/app_config.dart';
 import '../../models/poll.dart';
+import '../../services/notification_service.dart';
 import '../../services/storage_service.dart';
 import '../network/mobile_api_client.dart';
 import '../network/mobile_mappers.dart';
@@ -350,29 +351,43 @@ final mobileApiClientProvider = Provider<MobileApiClient>(
   (ref) => MobileApiClient(),
 );
 
+typedef PushTokenResolver =
+    Future<String?> Function({bool requestPermissionIfNeeded});
+
+Future<String?> _defaultPushTokenResolver({
+  bool requestPermissionIfNeeded = false,
+}) => NotificationService().getFcmToken(
+  requestPermissionIfNeeded: requestPermissionIfNeeded,
+);
+
 /// Manages shared workspace context, privacy disclosure and live server sync.
 class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
   static const String _activeOrgPrefKey = 'ertad_active_org_id';
   static const String _activeGroupPrefPrefix = 'ertad_active_group_id_';
   final MobileApiClient _api;
+  final PushTokenResolver _pushTokenResolver;
   bool _refreshing = false;
   bool _pendingRefresh = false;
   int _contextGeneration = 0;
 
-  ShellSessionNotifier(this._api, {bool autoConnect = false})
-    : super(
-        const ShellSessionState(
-          organizations: <OrgContextSummary>[
-            OrgContextSummary(
-              id: 'org-tbilisi-saburtalo',
-              name: 'ERTAD',
-              unitName: 'Saburtalo Group',
-              roleLabel: 'Member',
-            ),
-          ],
-          activeOrgId: 'org-tbilisi-saburtalo',
-        ),
-      ) {
+  ShellSessionNotifier(
+    this._api, {
+    bool autoConnect = false,
+    PushTokenResolver? pushTokenResolver,
+  }) : _pushTokenResolver = pushTokenResolver ?? _defaultPushTokenResolver,
+       super(
+         const ShellSessionState(
+           organizations: <OrgContextSummary>[
+             OrgContextSummary(
+               id: 'org-tbilisi-saburtalo',
+               name: 'ERTAD',
+               unitName: 'Saburtalo Group',
+               roleLabel: 'Member',
+             ),
+           ],
+           activeOrgId: 'org-tbilisi-saburtalo',
+         ),
+       ) {
     if (autoConnect) {
       connectDevSession();
     }
@@ -573,29 +588,50 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
         privacyLevel = _wireToMode(priv['disclosureMode']?.toString());
         displayName = priv['displayName']?.toString();
 
+        Future<List<Map<String, dynamic>>> allowBiometric403List(
+          Future<List<Map<String, dynamic>>> request,
+        ) => request.catchError(
+          (_) => <Map<String, dynamic>>[],
+          test: (err) => err is MobileApiException && err.statusCode == 403,
+        );
+
         final results = await Future.wait([
-          _api.fetchDecisions(
-            organizationId: orgId,
-            view: 'open',
-            unitId: resolvedGroupUnitId,
+          allowBiometric403List(
+            _api.fetchDecisions(
+              organizationId: orgId,
+              view: 'open',
+              unitId: resolvedGroupUnitId,
+            ),
           ),
-          _api.fetchWorkItems(
-            organizationId: orgId,
-            view: 'open',
-            unitId: resolvedGroupUnitId,
+          allowBiometric403List(
+            _api.fetchWorkItems(
+              organizationId: orgId,
+              view: 'open',
+              unitId: resolvedGroupUnitId,
+            ),
           ),
-          _api.fetchEvents(
-            organizationId: orgId,
-            status: 'open',
-            unitId: resolvedGroupUnitId,
+          allowBiometric403List(
+            _api.fetchEvents(
+              organizationId: orgId,
+              status: 'open',
+              unitId: resolvedGroupUnitId,
+            ),
           ),
-          _api.fetchChannels(
-            organizationId: orgId,
-            view: 'active',
-            kind: 'member_all',
-            unitId: resolvedGroupUnitId,
+          allowBiometric403List(
+            _api.fetchChannels(
+              organizationId: orgId,
+              view: 'active',
+              kind: 'member_all',
+              unitId: resolvedGroupUnitId,
+            ),
           ),
-          _api.fetchInbox(organizationId: orgId, view: 'all'),
+          _api
+              .fetchInbox(organizationId: orgId, view: 'all')
+              .catchError(
+                (_) => const <String, dynamic>{},
+                test: (err) =>
+                    err is MobileApiException && err.statusCode == 403,
+              ),
           _api
               .fetchDecisions(
                 organizationId: orgId,
@@ -1175,10 +1211,18 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
     required bool enabled,
     String? handle,
   }) async {
+    String? resolvedHandle = handle;
+    if (channel == 'push' &&
+        enabled &&
+        (resolvedHandle == null || resolvedHandle.trim().isEmpty)) {
+      resolvedHandle = await _pushTokenResolver(
+        requestPermissionIfNeeded: true,
+      );
+    }
     final updated = await _api.updateNotificationChannel(
       channel: channel,
       enabled: enabled,
-      handle: handle,
+      handle: resolvedHandle,
     );
     state = state.copyWith(notificationChannels: updated);
   }
