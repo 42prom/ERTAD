@@ -16,7 +16,7 @@ interface LoginProps {
 }
 
 export default function Login({ onLogin }: LoginProps) {
-  const { language } = useConsolePreferences();
+  const { language, setLanguage } = useConsolePreferences();
   const ka = language === "ka";
   const t = (ge: string, en: string) => (ka ? ge : en);
   const [email, setEmail] = useState("");
@@ -106,6 +106,20 @@ export default function Login({ onLogin }: LoginProps) {
   return (
     <div className="demo-login min-h-screen flex items-center justify-center bg-gray-900 p-4">
       <div className="max-w-md w-full space-y-8 p-8 bg-gray-800 rounded-lg shadow-lg">
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setLanguage(language === "ka" ? "en" : "ka")}
+            aria-label={
+              language === "ka"
+                ? "Switch language to English"
+                : "ენის შეცვლა ქართულზე"
+            }
+            className="inline-flex min-h-9 items-center rounded-md border border-gray-600 bg-gray-700 px-3 text-xs font-semibold text-gray-100 hover:bg-gray-600"
+          >
+            {language === "ka" ? "KA / EN" : "EN / KA"}
+          </button>
+        </div>
         <div className="text-center">
           <img
             src="/ertad-logo-dark.png"
@@ -168,15 +182,24 @@ export default function Login({ onLogin }: LoginProps) {
             </div>
             <div>
               <div className="flex items-center justify-between">
-                <label
-                  htmlFor="totpCode"
-                  className="block text-sm font-medium text-gray-300"
-                >
-                  {t(
-                    "ორფაქტორიანი (TOTP) ან აღდგენის კოდი",
-                    "Authenticator (TOTP) or recovery code",
-                  )}
-                </label>
+                {showMfaField ? (
+                  <label
+                    htmlFor="totpCode"
+                    className="block text-sm font-medium text-gray-300"
+                  >
+                    {t(
+                      "ორფაქტორიანი (TOTP) ან აღდგენის კოდი",
+                      "Authenticator (TOTP) or recovery code",
+                    )}
+                  </label>
+                ) : (
+                  <span className="block text-sm font-medium text-gray-300">
+                    {t(
+                      "ორფაქტორიანი (TOTP) ან აღდგენის კოდი",
+                      "Authenticator (TOTP) or recovery code",
+                    )}
+                  </span>
+                )}
                 {!showMfaField && (
                   <button
                     type="button"

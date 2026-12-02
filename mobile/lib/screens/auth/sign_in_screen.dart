@@ -36,11 +36,14 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
 
       final cfg = await api.fetchGoogleOidcConfig();
       final oidcEnabled = cfg['enabled'] == true;
+      final webId = cfg['webClientId']?.toString().trim() ?? '';
       final androidId = cfg['androidClientId']?.toString().trim() ?? '';
       final iosId = cfg['iosClientId']?.toString().trim() ?? '';
       final serverClientId = (!kIsWeb && Platform.isIOS && iosId.isNotEmpty)
           ? iosId
-          : (androidId.isNotEmpty ? androidId : null);
+          : (webId.isNotEmpty
+                ? webId
+                : (androidId.isNotEmpty ? androidId : null));
 
       String? idToken;
       String? emailHint;

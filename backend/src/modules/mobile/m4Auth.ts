@@ -229,6 +229,7 @@ export function mapM4Error(error: unknown, next: NextFunction): void {
 
 export async function readGoogleOidcPublicConfig(): Promise<{
   enabled: boolean;
+  webClientId: string;
   androidClientId: string;
   iosClientId: string;
 }> {
@@ -239,10 +240,14 @@ export async function readGoogleOidcPublicConfig(): Promise<{
     return r.rows[0]?.cfg;
   });
   const envClientId = process.env.GOOGLE_OIDC_CLIENT_ID?.trim() ?? '';
+  const envWebClientId = process.env.GOOGLE_OIDC_WEB_CLIENT_ID?.trim() ?? '';
   const androidClientId = q?.publicConfig?.androidClientId?.trim() || envClientId;
+  const webClientId =
+    q?.publicConfig?.webClientId?.trim() || envWebClientId || envClientId || androidClientId;
   const iosClientId = q?.publicConfig?.iosClientId?.trim() || envClientId;
   return {
-    enabled: Boolean(q?.enabled || envClientId),
+    enabled: Boolean(q?.enabled || envClientId || envWebClientId),
+    webClientId,
     androidClientId,
     iosClientId,
   };
@@ -269,6 +274,8 @@ export async function verifyGoogleOidcToken(
     const allowedClientIds = new Set(
       [
         process.env.GOOGLE_OIDC_CLIENT_ID?.trim() ?? '',
+        process.env.GOOGLE_OIDC_WEB_CLIENT_ID?.trim() ?? '',
+        runtimeCfg?.publicConfig?.webClientId?.trim() ?? '',
         runtimeCfg?.publicConfig?.androidClientId?.trim() ?? '',
         runtimeCfg?.publicConfig?.iosClientId?.trim() ?? '',
       ].filter(Boolean)

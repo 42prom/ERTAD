@@ -105,7 +105,8 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
           err is MobileApiException &&
           (err.statusCode == null || err.statusCode == 0);
       if (isNetworkFailure) {
-        await OfflineActionQueue().enqueue(
+        final memberNs = ref.read(shellSessionProvider).memberNamespace;
+        await OfflineActionQueue(namespace: memberNs).enqueue(
           OfflineQueuedAction(
             idempotencyKey: api.newIdempotencyKey(),
             kind: 'event_rsvp',

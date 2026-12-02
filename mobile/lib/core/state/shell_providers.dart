@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -82,6 +83,9 @@ class GroupContextSummary {
 
 @immutable
 class ShellSessionState {
+  final bool isAuthenticated;
+  final bool hasHydratedSession;
+  final String memberId;
   final List<OrgContextSummary> organizations;
   final String activeOrgId;
   final List<GroupContextSummary> groups;
@@ -129,8 +133,11 @@ class ShellSessionState {
   final Map<String, dynamic>? memberProfile;
 
   const ShellSessionState({
-    required this.organizations,
-    required this.activeOrgId,
+    this.isAuthenticated = false,
+    this.hasHydratedSession = false,
+    this.memberId = '',
+    this.organizations = const [],
+    this.activeOrgId = '',
     this.groups = const [],
     this.activeGroupUnitId,
     this.pendingAdmissions = const [],
@@ -176,9 +183,16 @@ class ShellSessionState {
     this.memberProfile,
   });
 
+  bool get hasOrganization =>
+      activeOrgId.isNotEmpty && organizations.any((o) => o.id == activeOrgId);
+
+  String get memberNamespace => memberId.isNotEmpty ? memberId : 'default';
+
   OrgContextSummary get activeOrg => organizations.firstWhere(
     (o) => o.id == activeOrgId,
-    orElse: () => organizations.first,
+    orElse: () => organizations.isNotEmpty
+        ? organizations.first
+        : const OrgContextSummary(id: '', name: 'ERTAD', unitName: '', roleLabel: ''),
   );
 
   bool get isGroupManager =>
@@ -205,6 +219,9 @@ class ShellSessionState {
   String get activeContextLabel => activeGroup?.unitName ?? activeOrg.unitName;
 
   ShellSessionState copyWith({
+    bool? isAuthenticated,
+    bool? hasHydratedSession,
+    String? memberId,
     List<OrgContextSummary>? organizations,
     String? activeOrgId,
     List<GroupContextSummary>? groups,
@@ -255,6 +272,9 @@ class ShellSessionState {
     Map<String, dynamic>? memberProfile,
   }) {
     return ShellSessionState(
+      isAuthenticated: isAuthenticated ?? this.isAuthenticated,
+      hasHydratedSession: hasHydratedSession ?? this.hasHydratedSession,
+      memberId: memberId ?? this.memberId,
       organizations: organizations ?? this.organizations,
       activeOrgId: activeOrgId ?? this.activeOrgId,
       groups: groups ?? this.groups,
@@ -363,10 +383,11 @@ Future<String?> _defaultPushTokenResolver({
 
 /// Manages shared workspace context, privacy disclosure and live server sync.
 class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
-  static const String _activeOrgPrefKey = 'ertad_active_org_id';
+  static const String _activeOrgPrefPrefix = 'ertad_active_org_id_';
   static const String _activeGroupPrefPrefix = 'ertad_active_group_id_';
   final MobileApiClient _api;
   final PushTokenResolver _pushTokenResolver;
+  StreamSubscription<String>? _tokenRefreshSub;
   bool _refreshing = false;
   bool _pendingRefresh = false;
   int _contextGeneration = 0;
@@ -376,23 +397,42 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
     this._api, {
     bool autoConnect = false,
     PushTokenResolver? pushTokenResolver,
+    Stream<String>? pushTokenRefreshStream,
   }) : _pushTokenResolver = pushTokenResolver ?? _defaultPushTokenResolver,
-       super(
-         const ShellSessionState(
-           organizations: <OrgContextSummary>[
-             OrgContextSummary(
-               id: 'org-tbilisi-saburtalo',
-               name: 'ERTAD',
-               unitName: 'Saburtalo Group',
-               roleLabel: 'Member',
-             ),
-           ],
-           activeOrgId: 'org-tbilisi-saburtalo',
-         ),
-       ) {
+       super(const ShellSessionState()) {
+    _api.onUnauthorized = () {
+      handleSessionExpired().ignore();
+    };
+    final tokenStream =
+        pushTokenRefreshStream ?? NotificationService().onTokenRefresh;
+    _tokenRefreshSub = tokenStream.listen((token) {
+      if (token.trim().isNotEmpty && state.isAuthenticated) {
+        _api
+            .updateNotificationChannel(
+              channel: 'push',
+              enabled: true,
+              handle: token.trim(),
+            )
+            .then((updated) {
+              if (mounted) {
+                state = state.copyWith(notificationChannels: updated);
+              }
+            })
+            .catchError((_) {});
+      }
+    });
     if (autoConnect) {
       connectDevSession();
     }
+  }
+
+  @override
+  void dispose() {
+    _tokenRefreshSub?.cancel();
+    if (_api.onUnauthorized != null) {
+      _api.onUnauthorized = null;
+    }
+    super.dispose();
   }
 
   static String _modeToWire(PrivacyDisclosureLevel level) {
@@ -421,11 +461,13 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       await _api.clearStoredSession();
     }
     try {
-      await OfflineActionQueue().clear();
+      await StorageService().clearAccountIdentity();
+      await OfflineActionQueue().clearAllNamespaces();
       final prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_activeOrgPrefKey);
       for (final key in prefs.getKeys().toList()) {
-        if (key.startsWith(_activeGroupPrefPrefix) ||
+        if (key == 'ertad_active_org_id' ||
+            key.startsWith(_activeOrgPrefPrefix) ||
+            key.startsWith(_activeGroupPrefPrefix) ||
             key.startsWith('ertad_offline_cache_') ||
             key.startsWith('ertad_vote_receipt_')) {
           await prefs.remove(key);
@@ -433,15 +475,7 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       }
     } catch (_) {}
     state = const ShellSessionState(
-      organizations: <OrgContextSummary>[
-        OrgContextSummary(
-          id: 'org-tbilisi-saburtalo',
-          name: 'ERTAD',
-          unitName: 'Saburtalo Group',
-          roleLabel: 'Member',
-        ),
-      ],
-      activeOrgId: 'org-tbilisi-saburtalo',
+      hasHydratedSession: true,
       devPersona: DevPersona.member,
       hasManagerAuthority: false,
       canCreateWork: false,
@@ -449,9 +483,76 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       canCreateDecision: false,
       m4DeviceTrusted: true,
       m4NeedsSelfieReauth: false,
+      isAuthenticated: false,
       isLiveConnected: false,
       isOffline: false,
     );
+  }
+
+  /// Restores a stored mobile session on cold launch without overwriting
+  /// real Google accounts with dev personas.
+  Future<void> hydrateSession() async {
+    final hasSession = await _api.hasStoredSession();
+    if (!hasSession) {
+      state = state.copyWith(
+        isAuthenticated: false,
+        hasHydratedSession: true,
+        isLoading: false,
+      );
+      return;
+    }
+    state = state.copyWith(
+      isAuthenticated: true,
+      isLoading: true,
+      isOffline: false,
+    );
+    await refreshWorkspace();
+    if (mounted) {
+      state = state.copyWith(hasHydratedSession: true);
+      if (state.isAuthenticated && state.isLiveConnected) {
+        _syncPushChannelBestEffort().ignore();
+      }
+    }
+  }
+
+  /// Handles server 401 session expiration cleanly by returning to sign-in.
+  Future<void> handleSessionExpired() async {
+    await resetLocalAccountState(logoutServer: false);
+    if (mounted) {
+      state = state.copyWith(
+        isAuthenticated: false,
+        hasHydratedSession: true,
+        isOffline: false,
+        isLoading: false,
+      );
+    }
+  }
+
+  Future<void> _syncPushChannelBestEffort() async {
+    try {
+      if (!state.isAuthenticated) return;
+      final existingPush = state.notificationChannels
+          .where((c) => c['channel']?.toString() == 'push')
+          .toList(growable: false);
+      final alreadyRegistered =
+          existingPush.isNotEmpty &&
+          existingPush.first['enabled'] == true &&
+          (existingPush.first['handleHint']?.toString().trim().isNotEmpty ??
+              false);
+      if (alreadyRegistered) return;
+      final token = await _pushTokenResolver(requestPermissionIfNeeded: false);
+      if (token == null || token.trim().isEmpty) return;
+      final updated = await _api.updateNotificationChannel(
+        channel: 'push',
+        enabled: true,
+        handle: token.trim(),
+      );
+      if (mounted) {
+        state = state.copyWith(notificationChannels: updated);
+      }
+    } catch (_) {
+      // Best-effort registration; user can toggle manually in settings.
+    }
   }
 
   /// Authenticates an isolated member session using a Google OIDC ID token
@@ -463,10 +564,21 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
     await resetLocalAccountState(logoutServer: false);
     state = state.copyWith(isLoading: true, isOffline: false);
     try {
-      await _api.loginWithGoogle(idToken, emailHint: emailHint);
+      final loginRes = await _api.loginWithGoogle(idToken, emailHint: emailHint);
+      final memberId = loginRes['memberId']?.toString().trim() ?? '';
+      state = state.copyWith(
+        isAuthenticated: true,
+        hasHydratedSession: true,
+        memberId: memberId,
+      );
       await refreshWorkspace();
+      _syncPushChannelBestEffort().ignore();
     } catch (_) {
-      state = state.copyWith(isLoading: false);
+      state = state.copyWith(
+        isLoading: false,
+        isAuthenticated: false,
+        hasHydratedSession: true,
+      );
       rethrow;
     }
   }
@@ -486,6 +598,8 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
         state = state.copyWith(
           isLoading: false,
           isOffline: false,
+          isAuthenticated: false,
+          hasHydratedSession: true,
           isLiveConnected: false,
         );
         return;
@@ -501,23 +615,29 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
 
       await _api.devLogin(chosen.id);
       state = state.copyWith(
+        isAuthenticated: true,
+        hasHydratedSession: true,
+        memberId: chosen.memberId,
         devPersonas: fetched.personas,
         devPersona: chosen.roleKind == 'group_manager'
             ? DevPersona.groupManager
             : DevPersona.member,
       );
       await refreshWorkspace();
+      _syncPushChannelBestEffort().ignore();
     } catch (e) {
       debugPrint('[ShellSession] connectDevSession failed: $e');
       state = state.copyWith(
         isLoading: false,
         isOffline: true,
+        isAuthenticated: false,
+        hasHydratedSession: true,
         isLiveConnected: false,
       );
     }
   }
 
-  /// Reloads single-round-trip bootstrap + domain snapshots from the database API.
+  /// Reloads workspace bootstrap + domain snapshots from the database API.
   Future<void> refreshWorkspace() async {
     if (_refreshing) {
       _pendingRefresh = true;
@@ -527,10 +647,11 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
     final int runGeneration = _contextGeneration;
     try {
       String? persistedOrgId;
-      if (state.activeOrgId.startsWith('org-')) {
+      final ns = state.memberNamespace;
+      if (state.activeOrgId.isEmpty) {
         try {
           final prefs = await SharedPreferences.getInstance();
-          persistedOrgId = prefs.getString(_activeOrgPrefKey);
+          persistedOrgId = prefs.getString('$_activeOrgPrefPrefix$ns');
         } catch (_) {}
       }
       final boot = await _api.fetchWorkspaceBootstrap();
@@ -577,7 +698,7 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
                       parsedOrgs.any((o) => o.id == persistedOrgId))
                 ? persistedOrgId
                 : parsedOrgs.first.id)
-          : state.activeOrgId;
+          : '';
 
       final orgGroups = parsedGroups
           .where((g) => g.organizationId == orgId)
@@ -586,7 +707,9 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       if (state.activeGroupUnitId == null && orgGroups.isNotEmpty) {
         try {
           final prefs = await SharedPreferences.getInstance();
-          persistedGroupId = prefs.getString('$_activeGroupPrefPrefix$orgId');
+          persistedGroupId = prefs.getString(
+            '$_activeGroupPrefPrefix${ns}_$orgId',
+          );
         } catch (_) {}
       }
       final String? resolvedGroupUnitId;
@@ -665,11 +788,15 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
         );
 
         final bool loadCapabilities = _capabilitiesOrgId != orgId;
+        bool capabilitiesSucceeded = true;
         Future<List<Map<String, dynamic>>?> optionalCapability(
           Future<List<Map<String, dynamic>>> request,
         ) => request
             .then<List<Map<String, dynamic>>?>((value) => value)
-            .catchError((_) => <Map<String, dynamic>>[]);
+            .catchError((_) {
+              capabilitiesSucceeded = false;
+              return <Map<String, dynamic>>[];
+            });
 
         final results = await Future.wait([
           allowBiometric403List(
@@ -787,7 +914,7 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
         canCreateDecision = rawDecisionAudiences != null
             ? rawDecisionAudiences.isNotEmpty
             : state.canCreateDecision;
-        if (loadCapabilities) {
+        if (loadCapabilities && capabilitiesSucceeded) {
           _capabilitiesOrgId = orgId;
         }
         final territoryPayload = results[12] as Map<String, dynamic>;
@@ -877,7 +1004,7 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
 
       if (runGeneration != _contextGeneration) return;
       state = state.copyWith(
-        organizations: parsedOrgs.isNotEmpty ? parsedOrgs : state.organizations,
+        organizations: parsedOrgs,
         activeOrgId: orgId,
         groups: parsedGroups,
         activeGroupUnitId: resolvedGroupUnitId,
@@ -914,54 +1041,83 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
         liveInboxItems: inboxItems,
         contributionBalance: pointsBalance,
         contributionEntries: pointsEntries,
+        isAuthenticated: true,
         isOffline: false,
         isLiveConnected: true,
         isLoading: false,
       );
-      try {
-        String? deviceId;
-        try {
-          deviceId = await StorageService().getOrCreateInstallationId();
-        } catch (_) {}
-        final m4 = await _api.fetchM4Status(deviceId: deviceId);
-        state = state.copyWith(
-          m4AssuranceLevel:
-              m4['assuranceLevel']?.toString() ?? state.m4AssuranceLevel,
-          m4SodCscaVerified: m4['sodCscaVerified'] == true,
-          m4RequireDeviceAttestation: m4['requireDeviceAttestation'] != false,
-          m4DeviceTrusted: m4['deviceTrusted'] != false,
-          m4NeedsSelfieReauth: m4['needsSelfieReauth'] == true,
-        );
-      } catch (_) {
-        // M4 status enrichment is non-blocking for offline/legacy paths.
-      }
-      if (orgId.isNotEmpty && !orgId.startsWith('org-')) {
-        try {
-          final refSum = await _api.fetchReferralSummary(organizationId: orgId);
-          state = state.copyWith(referralSummary: refSum);
-        } catch (_) {
-          // Referral summary enrichment is non-blocking.
-        }
-      }
-      try {
-        final chList = await _api.fetchNotificationChannels();
-        state = state.copyWith(notificationChannels: chList);
-      } catch (_) {
-        // Notification channel enrichment is non-blocking.
-      }
-      try {
-        final prof = await _api.fetchMemberProfile();
-        state = state.copyWith(memberProfile: prof);
-      } catch (_) {
-        // Profile enrichment is non-blocking.
-      }
-      await OfflineActionQueue().flushDetailed(_api);
-      final qCount = await OfflineActionQueue().count();
+
+      final enrichmentResults = await Future.wait<Object?>([
+        () async {
+          try {
+            String? deviceId;
+            try {
+              deviceId = await StorageService().getOrCreateInstallationId();
+            } catch (_) {}
+            return await _api.fetchM4Status(deviceId: deviceId);
+          } catch (_) {
+            return null;
+          }
+        }(),
+        orgId.isNotEmpty && !orgId.startsWith('org-')
+            ? _api
+                  .fetchReferralSummary(organizationId: orgId)
+                  .then<Map<String, dynamic>?>((v) => v)
+                  .catchError((_) => null)
+            : Future<Map<String, dynamic>?>.value(null),
+        _api
+            .fetchNotificationChannels()
+            .then<List<Map<String, dynamic>>?>((v) => v)
+            .catchError((_) => null),
+        _api
+            .fetchMemberProfile()
+            .then<Map<String, dynamic>?>((v) => v)
+            .catchError((_) => null),
+      ]);
       if (runGeneration != _contextGeneration) return;
-      state = state.copyWith(pendingOfflineActionsCount: qCount);
+
+      final m4 = enrichmentResults[0] as Map<String, dynamic>?;
+      final refSum = enrichmentResults[1] as Map<String, dynamic>?;
+      final chList = enrichmentResults[2] as List<Map<String, dynamic>>?;
+      final prof = enrichmentResults[3] as Map<String, dynamic>?;
+      final resolvedMemberId =
+          prof?['memberId']?.toString().trim().isNotEmpty == true
+          ? prof!['memberId'].toString().trim()
+          : (state.memberId.isNotEmpty ? state.memberId : 'default');
+      final queue = OfflineActionQueue(namespace: resolvedMemberId);
+      await queue.flushDetailed(_api);
+      final qCount = await queue.count();
+      if (runGeneration != _contextGeneration) return;
+
+      state = state.copyWith(
+        memberId: prof?['memberId']?.toString().trim() ?? state.memberId,
+        m4AssuranceLevel: m4 != null
+            ? (m4['assuranceLevel']?.toString() ?? state.m4AssuranceLevel)
+            : state.m4AssuranceLevel,
+        m4SodCscaVerified: m4 != null
+            ? m4['sodCscaVerified'] == true
+            : state.m4SodCscaVerified,
+        m4RequireDeviceAttestation: m4 != null
+            ? m4['requireDeviceAttestation'] != false
+            : state.m4RequireDeviceAttestation,
+        m4DeviceTrusted: m4 != null
+            ? m4['deviceTrusted'] != false
+            : state.m4DeviceTrusted,
+        m4NeedsSelfieReauth: m4 != null
+            ? m4['needsSelfieReauth'] == true
+            : state.m4NeedsSelfieReauth,
+        referralSummary: refSum ?? state.referralSummary,
+        notificationChannels: chList ?? state.notificationChannels,
+        memberProfile: prof ?? state.memberProfile,
+        pendingOfflineActionsCount: qCount,
+      );
       await _persistOfflineSnapshot(orgId, resolvedGroupUnitId);
     } catch (err) {
       if (runGeneration != _contextGeneration) return;
+      if (err is MobileApiException && err.statusCode == 401) {
+        await handleSessionExpired();
+        return;
+      }
       if (err is MobileApiException &&
           err.statusCode == 429 &&
           state.isLiveConnected) {
@@ -972,9 +1128,9 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
         state.activeOrgId,
         state.activeGroupUnitId,
       );
-      final qCount = await OfflineActionQueue().count().catchError(
-        (_) => state.pendingOfflineActionsCount,
-      );
+      final qCount = await OfflineActionQueue(
+        namespace: state.memberNamespace,
+      ).count().catchError((_) => state.pendingOfflineActionsCount);
       state = state.copyWith(
         isLoading: false,
         isOffline: true,
@@ -989,15 +1145,71 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
     }
   }
 
+  /// Lightweight channel + unread sync used when closing a message thread
+  /// without firing a full workspace refresh storm.
+  Future<void> refreshChannelsAndInbox() async {
+    final orgId = state.activeOrgId;
+    if (!state.isLiveConnected || orgId.isEmpty || orgId.startsWith('org-')) {
+      return;
+    }
+    final int runGeneration = _contextGeneration;
+    try {
+      final results = await Future.wait<Object?>([
+        _api
+            .fetchChannels(
+              organizationId: orgId,
+              view: 'active',
+              kind: 'member_all',
+              unitId: state.activeGroupUnitId,
+            )
+            .catchError(
+              (_) => state.liveChannels,
+              test: (err) => err is MobileApiException && err.statusCode == 403,
+            ),
+        _api.fetchInbox(organizationId: orgId, view: 'all').catchError((_) {
+          return <String, dynamic>{
+            'items': state.liveInboxItems,
+            'unread': state.unreadInboxCount,
+          };
+        }),
+      ]);
+      if (runGeneration != _contextGeneration) return;
+      final channels = results[0] as List<Map<String, dynamic>>;
+      final inboxPayload = results[1] as Map<String, dynamic>;
+      int unreadCh = 0;
+      for (final ch in channels) {
+        if (ch['muted'] != true) {
+          unreadCh +=
+              ((ch['unreadCount'] ?? ch['unread']) as num?)?.toInt() ?? 0;
+        }
+      }
+      final inboxItems = (inboxPayload['items'] as List? ?? const [])
+          .whereType<Map>()
+          .map(Map<String, dynamic>.from)
+          .toList(growable: false);
+      final unreadInbox =
+          (inboxPayload['unread'] as num?)?.toInt() ?? state.unreadInboxCount;
+      state = state.copyWith(
+        liveChannels: channels,
+        unreadMessagesCount: unreadCh,
+        liveInboxItems: inboxItems,
+        unreadInboxCount: unreadInbox,
+      );
+    } catch (_) {}
+  }
+
   Future<void> refreshOfflineQueueCount() async {
     try {
-      final count = await OfflineActionQueue().count();
+      final count = await OfflineActionQueue(
+        namespace: state.memberNamespace,
+      ).count();
       state = state.copyWith(pendingOfflineActionsCount: count);
     } catch (_) {}
   }
 
   Future<OfflineFlushResult> syncOfflineQueue() async {
-    final res = await OfflineActionQueue().flushDetailed(_api);
+    final queue = OfflineActionQueue(namespace: state.memberNamespace);
+    final res = await queue.flushDetailed(_api);
     state = state.copyWith(pendingOfflineActionsCount: res.remaining);
     if (res.flushed > 0) {
       await refreshWorkspace();
@@ -1022,7 +1234,10 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
         'channels': state.liveChannels.take(25).toList(growable: false),
         'balance': state.contributionBalance,
       });
-      await prefs.setString('ertad_offline_cache_${orgId}_$groupKey', payload);
+      await prefs.setString(
+        'ertad_offline_cache_${state.memberNamespace}_${orgId}_$groupKey',
+        payload,
+      );
     } catch (_) {
       // Cache persistence is best-effort only.
     }
@@ -1043,7 +1258,9 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       final groupKey = (groupUnitId != null && groupUnitId.isNotEmpty)
           ? groupUnitId
           : 'all';
-      final raw = prefs.getString('ertad_offline_cache_${orgId}_$groupKey');
+      final raw = prefs.getString(
+        'ertad_offline_cache_${state.memberNamespace}_${orgId}_$groupKey',
+      );
       if (raw == null || raw.isEmpty) return;
       final decoded = jsonDecode(raw);
       if (decoded is! Map) return;
@@ -1092,7 +1309,12 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
         clearReferralSummary: true,
       );
       SharedPreferences.getInstance()
-          .then((prefs) => prefs.setString(_activeOrgPrefKey, orgId))
+          .then(
+            (prefs) => prefs.setString(
+              '$_activeOrgPrefPrefix${state.memberNamespace}',
+              orgId,
+            ),
+          )
           .catchError((_) => false);
       if (state.isLiveConnected) {
         refreshWorkspace();
@@ -1120,7 +1342,7 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       SharedPreferences.getInstance()
           .then(
             (prefs) => prefs.setString(
-              '$_activeGroupPrefPrefix${state.activeOrgId}',
+              '$_activeGroupPrefPrefix${state.memberNamespace}_${state.activeOrgId}',
               unitId,
             ),
           )
@@ -1143,10 +1365,14 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
   Future<Map<String, dynamic>> requestGroupAdmission({
     required String unitId,
     required String reason,
+    String? organizationId,
     String? idempotencyKey,
   }) async {
+    final targetOrgId = (organizationId != null && organizationId.isNotEmpty)
+        ? organizationId
+        : state.activeOrgId;
     final res = await _api.requestGroupAdmission(
-      organizationId: state.activeOrgId,
+      organizationId: targetOrgId,
       unitId: unitId,
       reason: reason,
       idempotencyKey: idempotencyKey,
@@ -1159,6 +1385,8 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
     PrivacyDisclosureLevel level, {
     String? displayName,
   }) async {
+    final previousLevel = state.privacyLevel;
+    final previousDisplayName = state.optInDisplayName;
     state = state.copyWith(
       privacyLevel: level,
       optInDisplayName: displayName,
@@ -1177,7 +1405,12 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
           clearOptInDisplayName: updated['displayName'] == null,
         );
       } catch (_) {
-        // Keep optimistic UI state; server remains source of truth on next refresh.
+        state = state.copyWith(
+          privacyLevel: previousLevel,
+          optInDisplayName: previousDisplayName,
+          clearOptInDisplayName: previousDisplayName == null,
+        );
+        rethrow;
       }
     }
   }
@@ -1272,8 +1505,13 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
     return ch;
   }
 
-  Future<Map<String, dynamic>> redeemReferralCode(String code) async {
-    final orgId = state.activeOrgId;
+  Future<Map<String, dynamic>> redeemReferralCode(
+    String code, {
+    String? organizationId,
+  }) async {
+    final orgId = (organizationId != null && organizationId.isNotEmpty)
+        ? organizationId
+        : state.activeOrgId;
     final res = await _api.redeemReferralCode(
       organizationId: orgId,
       code: code,
@@ -1345,7 +1583,7 @@ final shellSessionProvider =
     StateNotifierProvider<ShellSessionNotifier, ShellSessionState>(
       (ref) => ShellSessionNotifier(
         ref.read(mobileApiClientProvider),
-        autoConnect: AppConfig.devWorkspace,
+        autoConnect: false,
       ),
     );
 

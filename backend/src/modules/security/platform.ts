@@ -510,9 +510,18 @@ export function createPlatformRouter() {
         try {
           const initial = await platformCommand(req.adminSession!, operation, req.query);
           if (operation === 'integrations') {
-            res
-              .set('Cache-Control', 'no-store')
-              .json({ ...initial, items: integrationInventory(req.app.locals.dependencyChecks) });
+            const { externalProviders, ...restInitial } = (initial ?? {}) as {
+              externalProviders?: Array<{
+                provider: string;
+                enabled: boolean;
+                hasSecret?: boolean;
+              }>;
+              [key: string]: unknown;
+            };
+            res.set('Cache-Control', 'no-store').json({
+              ...restInitial,
+              items: integrationInventory(req.app.locals.dependencyChecks, externalProviders),
+            });
             return;
           }
           if (operation !== 'overview') {

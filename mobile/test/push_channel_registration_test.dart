@@ -263,7 +263,8 @@ void main() {
 
       expect(notifier.state.isLiveConnected, isTrue);
       expect(notifier.state.isOffline, isFalse);
-      expect(notifier.state.activeOrgId, 'org-tbilisi-saburtalo');
+      expect(notifier.state.activeOrgId, isEmpty);
+      expect(notifier.state.organizations, isEmpty);
       expect(notifier.state.groups, isEmpty);
       expect(notifier.state.contributionBalance, '0');
       expect(notifier.state.referralSummary, isNull);

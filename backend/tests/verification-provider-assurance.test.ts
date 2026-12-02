@@ -68,7 +68,22 @@ describe('verification provider assurance boundaries', () => {
       assurance: 'not_verified',
       blocker: 'pad_not_implemented',
     });
+    expect(items.find((i) => i.id === 'push')).toMatchObject({
+      active: false,
+      assurance: 'not_verified',
+    });
     expect(postgres).not.toHaveBeenCalled();
+
+    const withFcm = integrationInventory({ postgres }, [
+      { provider: 'fcm_push', enabled: true, hasSecret: true },
+    ]);
+    expect(withFcm.find((i) => i.id === 'push')).toMatchObject({
+      active: true,
+      configuration: 'loaded',
+      diagnostic: 'available',
+      assurance: 'configured',
+      blocker: null,
+    });
   });
   test('probe failures disclose neither exception contents nor credentials', async () => {
     const result = await diagnoseIntegration('storage', {

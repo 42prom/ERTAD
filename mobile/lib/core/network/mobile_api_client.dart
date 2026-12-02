@@ -60,12 +60,16 @@ class MobileApiClient {
   final Dio _dio;
   final FlutterSecureStorage _secureStorage;
   final bool _allowDevStepUp;
+  String? _cachedSessionToken;
+  String? _cachedCsrfToken;
+  VoidCallback? onUnauthorized;
 
   MobileApiClient({
     String? baseUrl,
     Dio? dio,
     FlutterSecureStorage? secureStorage,
     @visibleForTesting bool? allowDevStepUp,
+    this.onUnauthorized,
   }) : _secureStorage =
            secureStorage ??
            const FlutterSecureStorage(aOptions: AndroidOptions()),
@@ -85,14 +89,17 @@ class MobileApiClient {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
-          final token = await _safeRead(_sessionTokenKey);
+          final token =
+              _cachedSessionToken ?? await _safeRead(_sessionTokenKey);
           if (token != null && token.isNotEmpty) {
+            _cachedSessionToken = token;
             options.headers['Authorization'] = 'Bearer $token';
           }
           final method = options.method.toUpperCase();
           if (method != 'GET' && method != 'HEAD' && method != 'OPTIONS') {
-            final csrf = await _safeRead(_csrfTokenKey);
+            final csrf = _cachedCsrfToken ?? await _safeRead(_csrfTokenKey);
             if (csrf != null && csrf.isNotEmpty) {
+              _cachedCsrfToken = csrf;
               options.headers['X-Mobile-CSRF'] = csrf;
             }
           }
@@ -121,9 +128,13 @@ class MobileApiClient {
           }
           if (status == 401) {
             final reqPath = error.requestOptions.path;
-            if (!reqPath.endsWith('/mobile/dev/login') &&
-                !reqPath.contains('/mobile/m4/')) {
-              clearStoredSession().ignore();
+            final isPublicAuthEndpoint =
+                reqPath.endsWith('/mobile/dev/login') ||
+                reqPath.endsWith('/mobile/m4/google/login') ||
+                reqPath.endsWith('/mobile/m4/google/config');
+            if (!isPublicAuthEndpoint) {
+              await clearStoredSession();
+              onUnauthorized?.call();
             }
           }
           handler.next(error);
@@ -137,19 +148,22 @@ class MobileApiClient {
       return await _secureStorage.read(key: key);
     } catch (e) {
       debugPrint('[MobileApiClient] SecureStorage read failed for $key: $e');
-      try {
-        await _secureStorage.delete(key: key);
-      } catch (_) {}
       return null;
     }
   }
 
   Future<bool> hasStoredSession() async {
-    final token = await _safeRead(_sessionTokenKey);
-    return token != null && token.isNotEmpty;
+    final token = _cachedSessionToken ?? await _safeRead(_sessionTokenKey);
+    if (token != null && token.isNotEmpty) {
+      _cachedSessionToken = token;
+      return true;
+    }
+    return false;
   }
 
   Future<void> clearStoredSession() async {
+    _cachedSessionToken = null;
+    _cachedCsrfToken = null;
     try {
       await _secureStorage.delete(key: _sessionTokenKey);
     } catch (_) {}
@@ -216,6 +230,8 @@ class MobileApiClient {
         message: 'Session response incomplete',
       );
     }
+    _cachedSessionToken = token;
+    _cachedCsrfToken = csrf;
     await _secureStorage.write(key: _sessionTokenKey, value: token);
     await _secureStorage.write(key: _csrfTokenKey, value: csrf);
   }
@@ -1535,6 +1551,19 @@ class MobileApiClient {
         '/mobile/territory/catalogue',
       );
       return Map<String, dynamic>.from(res.data ?? const {});
+    } catch (e) {
+      _rethrow(e);
+    }
+  }
+
+  /// Discovers active organizations with published admission-open groups (`/mobile/territory/organizations`).
+  Future<List<Map<String, dynamic>>> fetchDiscoverableOrganizations() async {
+    try {
+      final res = await _dio.get<Map<String, dynamic>>(
+        '/mobile/territory/organizations',
+      );
+      final raw = (res.data?['items'] as List? ?? const []);
+      return raw.whereType<Map>().map(Map<String, dynamic>.from).toList();
     } catch (e) {
       _rethrow(e);
     }

@@ -7,6 +7,7 @@ import '../../../core/shell/tab_scroll_registry.dart';
 import '../../../core/state/shell_providers.dart';
 import '../../../core/theme/ertad_theme.dart';
 import '../../../core/widgets/ertad_ui.dart';
+import '../../../screens/enrollment/intro_screen.dart';
 import 'create_task_sheet.dart';
 import 'event_detail_screen.dart';
 import 'work_detail_screen.dart';
@@ -114,16 +115,14 @@ class _TasksTabScreenState extends ConsumerState<TasksTabScreen> {
   Widget build(BuildContext context) {
     final p = context.ertad;
     final session = ref.watch(shellSessionProvider);
-    final requestedSegment = ref.watch(tasksSegmentRequestProvider);
-    if (requestedSegment != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
+    ref.listen<int?>(tasksSegmentRequestProvider, (_, next) {
+      if (next != null) {
         ref.read(tasksSegmentRequestProvider.notifier).state = null;
-        if (_segment != requestedSegment) {
-          setState(() => _segment = requestedSegment);
+        if (_segment != next && mounted) {
+          setState(() => _segment = next);
         }
-      });
-    }
+      }
+    });
     final controller = ref.watch(tabScrollRegistryProvider).controllerFor(3);
 
     final segmentItems = <ErtadCategoryItem>[
@@ -278,7 +277,33 @@ class _TasksTabScreenState extends ConsumerState<TasksTabScreen> {
           ),
         ],
         const SizedBox(height: 14),
-        if (totalVisible == 0)
+        if (totalVisible == 0 &&
+            session.isLiveConnected &&
+            session.m4AssuranceLevel != 'biometric_verified')
+          ErtadEmptyState(
+            icon: Icons.verified_user_outlined,
+            tone: ErtadTone.primary,
+            title: shellTr(
+              context,
+              'zt_tasks_title',
+              fallback: 'Verification required for tasks',
+            ),
+            body: shellTr(
+              context,
+              'zt_banner_home',
+              fallback:
+                  'Complete eID biometric verification to unlock chats, voting, and tasks.',
+            ),
+            actionLabel: shellTr(
+              context,
+              'profile_verify_cta',
+              fallback: 'Verify identity',
+            ),
+            onAction: () => Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(builder: (_) => const IntroScreen()),
+            ),
+          )
+        else if (totalVisible == 0)
           ErtadEmptyState(
             icon: Icons.task_alt_outlined,
             title: segmentItems[activeSegment].label,

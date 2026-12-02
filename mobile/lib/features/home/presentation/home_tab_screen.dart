@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../config/app_config.dart';
 import '../../../core/feedback/ertad_feedback.dart';
 import '../../../core/shell/inbox_sheet.dart';
+import '../../../core/shell/org_context_sheet.dart';
 import '../../../core/shell/shell_l10n.dart';
 import '../../../core/shell/tab_scroll_registry.dart';
 import '../../../core/state/shell_providers.dart';
@@ -13,6 +14,7 @@ import '../../../core/widgets/ertad_ui.dart';
 import '../../../models/verification_models.dart';
 import '../../../screens/enrollment/intro_screen.dart';
 import '../../../screens/enrollment/liveness_screen.dart';
+import '../../../widgets/territory_admission_sheet.dart';
 import 'group_reviews_sheet.dart';
 
 /// Center Home tab (index 2): calm plain-member operational hub with zero clutter.
@@ -163,6 +165,113 @@ class HomeTabScreen extends ConsumerWidget {
                   reauthOnly: true,
                 ),
               ),
+            ),
+          ),
+          const SizedBox(height: 12),
+        ],
+
+        // 0-org Onboarding Checklist Card for brand-new Google / unjoined members
+        if (session.isLiveConnected && !session.hasOrganization) ...[
+          ErtadSurfaceCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const ErtadIconCircle(
+                      icon: Icons.rocket_launch_outlined,
+                      tone: ErtadTone.primary,
+                      size: 38,
+                      iconSize: 20,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            shellTr(
+                              context,
+                              'onboarding_title',
+                              fallback: 'Get started with ERTAD',
+                            ),
+                            style: Theme.of(context).textTheme.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700),
+                          ),
+                          Text(
+                            shellTr(
+                              context,
+                              'onboarding_subtitle',
+                              fallback:
+                                  'Complete identity verification and request to join your local group.',
+                            ),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: p.muted),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    session.m4AssuranceLevel == 'biometric_verified'
+                        ? Icons.check_circle_rounded
+                        : Icons.verified_user_outlined,
+                    color: session.m4AssuranceLevel == 'biometric_verified'
+                        ? p.success
+                        : p.primary,
+                  ),
+                  title: Text(
+                    shellTr(
+                      context,
+                      'onboarding_step_eid',
+                      fallback: '1. Verify identity (eID)',
+                    ),
+                  ),
+                  trailing: session.m4AssuranceLevel == 'biometric_verified'
+                      ? null
+                      : const Icon(Icons.chevron_right_rounded),
+                  onTap: session.m4AssuranceLevel == 'biometric_verified'
+                      ? null
+                      : () => Navigator.of(context, rootNavigator: true).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => const IntroScreen(),
+                          ),
+                        ),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(
+                    Icons.add_location_alt_outlined,
+                    color: p.primary,
+                  ),
+                  title: Text(
+                    shellTr(
+                      context,
+                      'onboarding_step_group',
+                      fallback: '2. Join a local group',
+                    ),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => showTerritoryAdmissionSheet(context),
+                ),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.account_tree_outlined, color: p.primary),
+                  title: Text(
+                    shellTr(
+                      context,
+                      'onboarding_step_referral',
+                      fallback: '3. Have an invite / referral code?',
+                    ),
+                  ),
+                  trailing: const Icon(Icons.chevron_right_rounded),
+                  onTap: () => showOrgContextSheet(context),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: 12),

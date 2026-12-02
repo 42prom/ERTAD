@@ -28,6 +28,7 @@ import {
 import { clsx } from "clsx";
 import {
   ADMIN_STEP_UP_EVENT,
+  ADMIN_STEP_UP_GRANTED_EVENT,
   authApi,
   type AdminStepUpEventDetail,
 } from "../api/client";
@@ -57,7 +58,7 @@ function samePlatformAccess(
   );
 }
 
-export default function Layout() {
+export default function Layout({ onLogout }: { onLogout?: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
   const { language, theme, setLanguage, setTheme } = useConsolePreferences();
@@ -246,6 +247,8 @@ export default function Layout() {
   const [stepUpRequest, setStepUpRequest] =
     useState<AdminStepUpEventDetail | null>(null);
   const [stepUpPassword, setStepUpPassword] = useState("");
+  const [stepUpTotp, setStepUpTotp] = useState("");
+  const [stepUpShowTotp, setStepUpShowTotp] = useState(false);
   const [stepUpError, setStepUpError] = useState("");
   const [stepUpLoading, setStepUpLoading] = useState(false);
 
@@ -254,6 +257,8 @@ export default function Layout() {
       const detail = (event as CustomEvent<AdminStepUpEventDetail>).detail;
       setStepUpError("");
       setStepUpPassword("");
+      setStepUpTotp("");
+      setStepUpShowTotp(false);
       setStepUpRequest(detail);
     };
     window.addEventListener(ADMIN_STEP_UP_EVENT, handleStepUpRequired);
@@ -275,8 +280,8 @@ export default function Layout() {
     } finally {
       sessionStorage.removeItem("admin_csrf");
       sessionStorage.removeItem("admin_user");
-      navigate("/login");
-      window.location.reload();
+      onLogout?.();
+      navigate("/login", { replace: true });
     }
   };
 
@@ -286,12 +291,30 @@ export default function Layout() {
     setStepUpLoading(true);
     setStepUpError("");
     try {
-      await authApi.stepUp(stepUpPassword);
+      const res = await authApi.stepUp(
+        stepUpPassword,
+        stepUpTotp.trim() || undefined,
+      );
+      window.dispatchEvent(
+        new CustomEvent(ADMIN_STEP_UP_GRANTED_EVENT, {
+          detail: { expiresAt: res.expiresAt },
+        }),
+      );
       const request = stepUpRequest;
       setStepUpRequest(null);
       setStepUpPassword("");
+      setStepUpTotp("");
+      setStepUpShowTotp(false);
       request.resolve();
     } catch (error: unknown) {
+      const errCode = isAxiosError<{ error?: { code?: string; message?: string } }>(
+        error,
+      )
+        ? error.response?.data?.error?.code
+        : undefined;
+      if (errCode === "MFA_REQUIRED" || errCode === "INVALID_MFA") {
+        setStepUpShowTotp(true);
+      }
       setStepUpError(
         (isAxiosError<{ error?: { message?: string } }>(error) &&
           error.response?.data?.error?.message) ||
@@ -308,8 +331,17 @@ export default function Layout() {
     );
     setStepUpRequest(null);
     setStepUpPassword("");
+    setStepUpTotp("");
+    setStepUpShowTotp(false);
     setStepUpError("");
-  }, [stepUpRequest, setStepUpRequest, setStepUpPassword, setStepUpError]);
+  }, [
+    stepUpRequest,
+    setStepUpRequest,
+    setStepUpPassword,
+    setStepUpTotp,
+    setStepUpShowTotp,
+    setStepUpError,
+  ]);
 
   useEffect(() => {
     if (!stepUpRequest) return;
@@ -705,6 +737,18 @@ export default function Layout() {
               <kbd aria-hidden="true">⌘K</kbd>
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setLanguage(language === "ka" ? "en" : "ka")}
+            aria-label={
+              language === "ka"
+                ? "ენის შეცვლა ინგლისურზე"
+                : "Switch language to Georgian"
+            }
+            className="inline-flex min-h-9 items-center rounded-md border border-[var(--border)] bg-[var(--elevated)] px-2.5 text-xs font-semibold text-[var(--text)] hover:border-[var(--primary)]"
+          >
+            {language === "ka" ? "KA" : "EN"}
+          </button>
           {!platformAccess?.technicalAccount &&
             (!!inboxSummary?.contexts.length || inboxError) && (
               <Link
@@ -840,6 +884,38 @@ export default function Layout() {
               onChange={(event) => setStepUpPassword(event.target.value)}
               className="mt-1 block w-full rounded-md border border-[var(--border)] bg-[var(--elevated)] px-3 py-2 text-[var(--text)] shadow-sm"
             />
+            <div className="mt-3">
+              {!stepUpShowTotp ? (
+                <button
+                  type="button"
+                  onClick={() => setStepUpShowTotp(true)}
+                  className="text-xs text-[var(--primary)] underline"
+                >
+                  {language === "ka"
+                    ? "მაქვს ორფაქტორიანი (TOTP) კოდი"
+                    : "Enter 2FA (TOTP) code"}
+                </button>
+              ) : (
+                <>
+                  <label
+                    className="block text-sm font-medium text-[var(--text)]"
+                    htmlFor="step-up-totp"
+                  >
+                    {language === "ka" ? "TOTP კოდი" : "Authenticator (TOTP) code"}
+                  </label>
+                  <input
+                    id="step-up-totp"
+                    type="text"
+                    autoComplete="one-time-code"
+                    maxLength={16}
+                    value={stepUpTotp}
+                    onChange={(event) => setStepUpTotp(event.target.value)}
+                    placeholder="123456"
+                    className="mt-1 block w-full rounded-md border border-[var(--border)] bg-[var(--elevated)] px-3 py-2 text-[var(--text)] shadow-sm"
+                  />
+                </>
+              )}
+            </div>
             <div className="mt-6 flex justify-end gap-3">
               <button
                 type="button"

@@ -145,6 +145,13 @@ class NotificationService {
         status == AuthorizationStatus.provisional;
   }
 
+  /// Stream emitting refreshed FCM registration tokens when Firebase rotates them.
+  Stream<String> get onTokenRefresh {
+    final fcm = _fcm;
+    if (fcm == null) return const Stream<String>.empty();
+    return fcm.onTokenRefresh;
+  }
+
   /// Requests notification permission (optional) and returns the current FCM
   /// registration token, or null when Firebase Messaging is unavailable.
   Future<String?> getFcmToken({bool requestPermissionIfNeeded = false}) async {
