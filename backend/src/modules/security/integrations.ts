@@ -2,7 +2,20 @@ import type { DependencyChecks } from '../../app';
 
 export const diagnosticTargets = ['postgres', 'redis', 'storage'] as const;
 export type DiagnosticTarget = (typeof diagnosticTargets)[number];
-export function integrationInventory(checks?: Partial<DependencyChecks>) {
+export interface ExternalProviderState {
+  provider: string;
+  enabled: boolean;
+  hasSecret?: boolean;
+  publicConfig?: Record<string, unknown>;
+}
+
+export function integrationInventory(
+  checks?: Partial<DependencyChecks>,
+  externalProviders?: ExternalProviderState[]
+) {
+  const pushProvider = externalProviders?.find((p) => p.provider === 'fcm_push');
+  const pushActive = Boolean(pushProvider?.enabled);
+
   return [
     ...diagnosticTargets.map((id) => ({
       id,
@@ -22,15 +35,28 @@ export function integrationInventory(checks?: Partial<DependencyChecks>) {
       ['push', 'delivery', 'member_delivery_pending'],
       ['shield', 'security', 'response_policy_pending'],
       ['audit_checkpoint', 'security', 'external_checkpoint_pending'],
-    ].map(([id, category, blocker]) => ({
-      id,
-      category,
-      active: false,
-      configuration: 'not_loaded',
-      diagnostic: 'unavailable',
-      assurance: 'not_verified',
-      blocker,
-    })),
+    ].map(([id, category, blocker]) => {
+      if (id === 'push' && pushActive) {
+        return {
+          id,
+          category,
+          active: true,
+          configuration: 'loaded',
+          diagnostic: 'available',
+          assurance: 'configured',
+          blocker: null,
+        };
+      }
+      return {
+        id,
+        category,
+        active: false,
+        configuration: 'not_loaded',
+        diagnostic: 'unavailable',
+        assurance: 'not_verified',
+        blocker,
+      };
+    }),
   ];
 }
 

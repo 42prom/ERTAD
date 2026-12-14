@@ -7,6 +7,8 @@ import pino from 'pino';
 loadEnvFile('.env');
 process.env.NODE_ENV = 'test';
 process.env.ERTAD_LOCAL_ADMIN = 'true';
+process.env.ERTAD_ALLOW_DEV_ATTESTATION = 'true';
+process.env.ERTAD_ALLOW_SYNTHETIC_BIOMETRIC = 'true';
 
 const pgPort = Number(process.env.ERTAD_POSTGRES_PORT ?? 15432);
 const redisPort = Number(process.env.ERTAD_REDIS_PORT ?? 16379);

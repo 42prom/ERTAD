@@ -87,6 +87,22 @@ class SecureStorageService {
 
   // --- Bulk operations ---
 
+  Future<void> clearAccountIdentity() async {
+    for (final key in const [
+      _credentialKey,
+      _legacyCredentialSecretKey,
+      _userIdKey,
+      _firstNameKey,
+      _lastNameKey,
+      _birthDateKey,
+      _genderKey,
+    ]) {
+      try {
+        await _storage.delete(key: key);
+      } catch (_) {}
+    }
+  }
+
   Future<void> deleteAll() async {
     await _storage.deleteAll();
   }

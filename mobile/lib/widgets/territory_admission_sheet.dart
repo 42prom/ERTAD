@@ -32,7 +32,9 @@ class _TerritoryAdmissionSheetState
     extends ConsumerState<TerritoryAdmissionSheet> {
   final TextEditingController _reasonController = TextEditingController();
   List<Map<String, dynamic>> _areas = const [];
+  List<Map<String, dynamic>> _organizations = const [];
   List<Map<String, dynamic>> _groups = const [];
+  String? _selectedOrganizationId;
   String? _selectedRegionId;
   String? _selectedLocalityId;
   String? _requestingUnitId;
@@ -66,22 +68,43 @@ class _TerritoryAdmissionSheetState
     return _isKa ? (ka.isNotEmpty ? ka : en) : (en.isNotEmpty ? en : ka);
   }
 
+  String get _resolvedOrgId {
+    final active = ref.read(shellSessionProvider).activeOrgId;
+    if (active.isNotEmpty && !active.startsWith('org-')) return active;
+    return _selectedOrganizationId ?? '';
+  }
+
   Future<void> _loadCatalogue() async {
     setState(() {
       _loadingCatalogue = true;
       _error = null;
     });
     try {
-      final res = await ref
-          .read(mobileApiClientProvider)
-          .fetchTerritoryCatalogue();
+      final api = ref.read(mobileApiClientProvider);
+      final activeOrg = ref.read(shellSessionProvider).activeOrgId;
+      final futures = await Future.wait<Object?>([
+        api.fetchTerritoryCatalogue(),
+        if (activeOrg.isEmpty || activeOrg.startsWith('org-'))
+          api
+              .fetchDiscoverableOrganizations()
+              .then<List<Map<String, dynamic>>>((v) => v)
+              .catchError((_) => <Map<String, dynamic>>[])
+        else
+          Future<List<Map<String, dynamic>>>.value(const []),
+      ]);
       if (!mounted) return;
+      final res = futures[0] as Map<String, dynamic>;
+      final orgs = futures[1] as List<Map<String, dynamic>>;
       final items = (res['items'] as List? ?? const [])
           .whereType<Map>()
           .map(Map<String, dynamic>.from)
           .toList(growable: false);
       setState(() {
         _areas = items;
+        _organizations = orgs;
+        if (orgs.isNotEmpty && _selectedOrganizationId == null) {
+          _selectedOrganizationId = orgs.first['id']?.toString();
+        }
         _loadingCatalogue = false;
       });
     } on MobileApiException catch (e) {
@@ -109,7 +132,7 @@ class _TerritoryAdmissionSheetState
       setState(() => _groups = const []);
       return;
     }
-    final orgId = ref.read(shellSessionProvider).activeOrgId;
+    final orgId = _resolvedOrgId;
     if (orgId.isEmpty || orgId.startsWith('org-')) return;
     setState(() {
       _loadingGroups = true;
@@ -153,9 +176,11 @@ class _TerritoryAdmissionSheetState
       _error = null;
     });
     try {
+      final orgId = _resolvedOrgId;
       await ref
           .read(shellSessionProvider.notifier)
           .requestGroupAdmission(
+            organizationId: orgId.isNotEmpty ? orgId : null,
             unitId: unitId,
             reason: reason,
             idempotencyKey: _requestKey,
@@ -239,6 +264,42 @@ class _TerritoryAdmissionSheetState
                 child: Center(child: CircularProgressIndicator()),
               )
             else ...[
+              if (_organizations.length > 1) ...[
+                DropdownButtonFormField<String>(
+                  key: ValueKey('org_${_selectedOrganizationId ?? 'none'}'),
+                  initialValue: _selectedOrganizationId,
+                  decoration: InputDecoration(
+                    labelText: shellTr(
+                      context,
+                      'territory_select_org',
+                      fallback: 'Organization',
+                    ),
+                    filled: true,
+                    fillColor: p.elevated,
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  items: _organizations
+                      .map(
+                        (org) => DropdownMenuItem<String>(
+                          value: org['id']?.toString(),
+                          child: Text(org['name']?.toString() ?? 'ERTAD'),
+                        ),
+                      )
+                      .toList(growable: false),
+                  onChanged: (val) {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      _selectedOrganizationId = val;
+                      _requestingUnitId = null;
+                      _requestKey = null;
+                    });
+                    _loadGroups();
+                  },
+                ),
+                const SizedBox(height: 10),
+              ],
               DropdownButtonFormField<String>(
                 key: ValueKey('region_${_selectedRegionId ?? 'none'}'),
                 initialValue: _selectedRegionId,

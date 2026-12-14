@@ -43,6 +43,8 @@ const API_TIMEOUT_MS = parseInt(
   10,
 );
 export const ADMIN_STEP_UP_EVENT = "ertad-admin-step-up-required";
+export const ADMIN_AUTH_EXPIRED_EVENT = "ertad-auth-expired";
+export const ADMIN_STEP_UP_GRANTED_EVENT = "ertad-step-up-granted";
 
 export interface AdminStepUpEventDetail {
   resolve: () => void;
@@ -51,7 +53,7 @@ export interface AdminStepUpEventDetail {
 
 let pendingStepUp: Promise<void> | null = null;
 
-function requestAdminStepUp(): Promise<void> {
+export function requestAdminStepUp(): Promise<void> {
   if (pendingStepUp) return pendingStepUp;
   pendingStepUp = new Promise<void>((resolve, reject) => {
     const timeout = window.setTimeout(
@@ -77,8 +79,26 @@ function requestAdminStepUp(): Promise<void> {
   return pendingStepUp;
 }
 
-// HTTP status codes that are safe to retry
-const RETRYABLE_STATUS_CODES = [408, 429, 500, 502, 503, 504];
+// HTTP status codes that are safe to retry (never amplify 429 rate limits)
+const RETRYABLE_STATUS_CODES = [408, 500, 502, 503, 504];
+
+function dispatchAuthExpired(): void {
+  sessionStorage.removeItem("admin_csrf");
+  sessionStorage.removeItem("admin_user");
+  if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
+    window.dispatchEvent(new CustomEvent(ADMIN_AUTH_EXPIRED_EVENT));
+    return;
+  }
+  if (
+    typeof window !== "undefined" &&
+    !window.location.pathname.startsWith("/login") &&
+    !["/activate", "/recover", "/verify-email", "/verify-email-change"].includes(
+      window.location.pathname,
+    )
+  ) {
+    window.location.href = "/login";
+  }
+}
 // Error codes that indicate network issues (safe to retry)
 const RETRYABLE_ERROR_CODES = [
   "ECONNABORTED",
@@ -132,13 +152,7 @@ export async function adminFetch(
     }
   }
   if (response.status === 401) {
-    sessionStorage.removeItem("admin_csrf");
-    sessionStorage.removeItem("admin_user");
-    if (
-      !window.location.pathname.startsWith("/login") &&
-      !["/activate", "/recover", "/verify-email", "/verify-email-change"].includes(window.location.pathname)
-    )
-      window.location.href = "/login";
+    dispatchAuthExpired();
   }
   return response;
 }
@@ -246,15 +260,7 @@ apiClient.interceptors.response.use(
         console.warn(
           "[API] Authentication failed — clearing session and redirecting to login.",
         );
-        sessionStorage.removeItem("admin_csrf");
-        sessionStorage.removeItem("admin_user");
-        // Redirect to login without full page reload loop
-        if (
-          !window.location.pathname.startsWith("/login") &&
-          !["/activate", "/recover", "/verify-email", "/verify-email-change"].includes(window.location.pathname)
-        ) {
-          window.location.href = "/login";
-        }
+        dispatchAuthExpired();
       }
     }
 
@@ -577,9 +583,10 @@ export const authApi = {
     password: string,
     totpCode?: string,
   ): Promise<{ expiresAt: string }> => {
+    const cleanTotp = totpCode?.trim();
     const response = await apiClient.post("/admin/auth/step-up", {
       password,
-      totpCode,
+      ...(cleanTotp ? { totpCode: cleanTotp } : {}),
     });
     return response.data;
   },

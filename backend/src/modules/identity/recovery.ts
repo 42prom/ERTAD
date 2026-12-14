@@ -79,8 +79,8 @@ export async function completeRecovery(input: unknown) {
   return { recovered: true as const };
 }
 export function createRecoveryRouter() {
-  if (!['development', 'test'].includes(process.env.NODE_ENV ?? ''))
-    throw new Error('Production recovery is not enabled');
+  if (!['development', 'test', 'production'].includes(process.env.NODE_ENV ?? ''))
+    throw new Error('Account recovery requires valid NODE_ENV');
   const router = Router();
   // Count successes too: an intentionally generic 200 must not enable mailbox flooding.
   router.use(

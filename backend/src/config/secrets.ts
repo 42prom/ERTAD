@@ -42,6 +42,24 @@ export const getApiKeyEncryptionSecret = (): string => {
   return secret;
 };
 
+/**
+ * Separate lookup-HMAC root secret. If HMAC_LOOKUP_SECRET is omitted in
+ * local dev/test environments where API_KEY_ENCRYPTION_SECRET is present,
+ * secretEncryption derives a distinct HKDF subkey with domain separation so
+ * master key material is never reused raw across AES-GCM and HMAC domains.
+ */
+export const getHmacLookupSecret = (): string => {
+  const explicit = env('HMAC_LOOKUP_SECRET');
+  if (explicit) {
+    if (explicit.length < 32 && !isTest) {
+      throw new Error('FATAL: HMAC_LOOKUP_SECRET must be at least 32 characters.');
+    }
+    return explicit;
+  }
+  if (isTest) return 'test-hmac-lookup-secret-32-chars!!';
+  return getApiKeyEncryptionSecret();
+};
+
 export const getVpnDetectionKeys = () => ({
   ipQualityScore: env('IPQUALITYSCORE_API_KEY'),
   ipHub: env('IPHUB_API_KEY'),

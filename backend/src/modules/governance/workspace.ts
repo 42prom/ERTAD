@@ -1,7 +1,6 @@
 import { Router } from 'express';
 import { retryDeadlockedTransaction } from '../../db/client';
 import { requireAdmin } from '../../middleware/auth';
-import { SecurityService } from '../../services/security';
 import type { AdminSessionIdentity } from '../../services/adminSession';
 import { ReviewError } from './reviews';
 
@@ -11,20 +10,13 @@ export async function workspaceBootstrap(
   try {
     return await retryDeadlockedTransaction(async (client) => {
       await client.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
-      const first = (
+      const result = (
         await client.query('SELECT ertad.workspace_bootstrap($1, $2) AS result', [
           session.sessionId,
           session.sessionTokenHash,
         ])
       ).rows[0].result;
-      await SecurityService.logAuditEventInTransaction(client, 'WORKSPACE_BOOTSTRAP', first.audit);
-      // Re-evaluate live session, platform grant, and unit scope after audit persistence.
-      return (
-        await client.query('SELECT ertad.workspace_bootstrap($1, $2) AS result', [
-          session.sessionId,
-          session.sessionTokenHash,
-        ])
-      ).rows[0].result.data;
+      return result.data;
     });
   } catch (error) {
     const code = (error as { code?: string }).code;

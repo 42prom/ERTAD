@@ -12,12 +12,27 @@ import '../shell/shell_l10n.dart';
 import '../widgets/ertad_ui.dart';
 
 /// Builds a [GoRouter] managing the 5 persistent V1 tab branches via [StatefulShellRoute].
-GoRouter createErtadRouter({String initialLocation = '/home'}) {
+GoRouter createErtadRouter({
+  String initialLocation = '/home',
+  Listenable? refreshListenable,
+  bool Function()? isAuthenticated,
+  bool requireAuth = false,
+}) {
   final rootNavigatorKey = GlobalKey<NavigatorState>(debugLabel: 'rootNav');
 
   return GoRouter(
     navigatorKey: rootNavigatorKey,
     initialLocation: initialLocation,
+    refreshListenable: refreshListenable,
+    redirect: requireAuth && isAuthenticated != null
+        ? (context, state) {
+            final authed = isAuthenticated();
+            final onSignIn = state.matchedLocation == '/sign-in';
+            if (!authed && !onSignIn) return '/sign-in';
+            if (authed && onSignIn) return '/home';
+            return null;
+          }
+        : null,
     errorBuilder: (context, state) => ErtadSubpageScaffold(
       title: 'ERTAD',
       body: Center(

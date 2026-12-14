@@ -1,9 +1,9 @@
-import { createHash, createHmac } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { Router, raw } from 'express';
 import { z } from 'zod';
-import { transaction } from '../../db/client';
+import { retryDeadlockedTransaction } from '../../db/client';
 import { SecurityService } from '../../services/security';
-import { getApiKeyEncryptionSecret } from '../../config/secrets';
+import { computeLookupHmac } from '../../services/secretEncryption';
 import { requireAdmin } from '../../middleware/auth';
 import { requireAdminCsrf } from '../../middleware/adminAuthorization';
 import type { AdminSessionIdentity } from '../../services/adminSession';
@@ -111,6 +111,20 @@ const schemas = {
   resolve: write.extend({ reportId: uuid, outcome: z.enum(['keep', 'remove']) }).strict(),
 };
 export type ChannelOperation = keyof typeof schemas;
+const READ_ONLY_CHANNEL_OPS = new Set<ChannelOperation>([
+  'contexts',
+  'units',
+  'list',
+  'thread',
+  'work',
+  'restriction',
+  'restrictions',
+  'direct-peers',
+  'search',
+  'participants',
+  'reports',
+]);
+
 export async function channelCommand(
   session: Pick<AdminSessionIdentity, 'sessionId' | 'sessionTokenHash'>,
   op: ChannelOperation,
@@ -119,10 +133,12 @@ export async function channelCommand(
   const parsed = schemas[op].safeParse(input);
   if (!parsed.success) throw new ReviewError(400, 'INVALID_REQUEST');
   const args = parsed.data;
-  // A keyed standard digest allows exact retry validation without copying private text into receipts.
-  const fingerprint = createHmac('sha256', getApiKeyEncryptionSecret())
-    .update('ertad-channel-retry-v1\0' + op + '\0' + JSON.stringify(args))
-    .digest('hex');
+  const isRead = READ_ONLY_CHANNEL_OPS.has(op);
+  // Keyed digest allows exact retry validation without copying private text into receipts.
+  const fingerprint = computeLookupHmac(
+    'channel-retry',
+    'ertad-channel-retry-v1\0' + op + '\0' + JSON.stringify(args)
+  );
   const params = [
     session.sessionId,
     session.sessionTokenHash,
@@ -132,10 +148,13 @@ export async function channelCommand(
     fingerprint,
   ];
   try {
-    const out = await transaction(async (client) => {
+    const out = await retryDeadlockedTransaction(async (client) => {
       await client.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
       const sql = 'SELECT ertad.channel_command($1,$2,$3,$4,$5,$6) AS result';
       const result = (await client.query(sql, params)).rows[0].result;
+      if (isRead) {
+        return result.data;
+      }
       await SecurityService.logAuditEventInTransaction(client, 'CHANNEL_COMMAND', result.audit);
       // Re-evaluate authority after audit; idempotent mutations cannot duplicate messages.
       return (await client.query(sql, params)).rows[0].result.data;
@@ -187,9 +206,10 @@ async function channelAttachmentDb(
   args: Record<string, unknown>,
   onCommit?: (record: any) => Promise<Buffer | void>
 ) {
-  const fingerprint = createHmac('sha256', getApiKeyEncryptionSecret())
-    .update('ertad-channel-retry-v1\0' + op + '\0' + JSON.stringify(args))
-    .digest('hex');
+  const fingerprint = computeLookupHmac(
+    'channel-retry',
+    'ertad-channel-retry-v1\0' + op + '\0' + JSON.stringify(args)
+  );
   const params = [
     session.sessionId,
     session.sessionTokenHash,
@@ -199,10 +219,14 @@ async function channelAttachmentDb(
     fingerprint,
   ];
   try {
-    return await transaction(async (client) => {
+    return await retryDeadlockedTransaction(async (client) => {
       await client.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
       const sql = 'SELECT ertad.channel_command($1,$2,$3,$4,$5,$6) AS result';
       const first = (await client.query(sql, params)).rows[0].result;
+      if (op === 'attachment_download') {
+        const bytes = onCommit ? await onCommit(first.data) : undefined;
+        return { data: first.data, bytes };
+      }
       await SecurityService.logAuditEventInTransaction(client, 'CHANNEL_COMMAND', first.audit);
       const current = (await client.query(sql, params)).rows[0].result;
       const bytes = onCommit ? await onCommit(current.data) : undefined;

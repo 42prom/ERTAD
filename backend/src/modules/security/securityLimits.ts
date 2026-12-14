@@ -1,6 +1,10 @@
 import type { RequestHandler, Response, Request } from 'express';
-import { ipKeyGenerator, rateLimit } from 'express-rate-limit';
+import { ipKeyGenerator, rateLimit, type Store } from 'express-rate-limit';
 import { z } from 'zod';
+import {
+  createRedisRateLimitStore,
+  getRateLimitRedisClient,
+} from './redisRateLimitStore';
 
 export const securityLimitsValues = {
   apiPerMinute: z.number().int().min(60).max(600),
@@ -23,6 +27,43 @@ export const defaultSecurityLimits: Readonly<SecurityLimits> = Object.freeze({
   anonymousMinElectorate: 10,
 });
 export type SecurityLimitsReader = () => Promise<unknown>;
+
+/**
+ * Wraps an async policy/config DB reader with a short-lived TTL cache and
+ * in-flight request coalescing. Rejections are never cached so recovery is immediate.
+ */
+export function createCachedPolicyReader<T>(
+  reader: () => Promise<T>,
+  ttlMs = 10_000
+): () => Promise<T> {
+  let cachedValue: T | undefined;
+  let expiresAt = 0;
+  let inflight: Promise<T> | undefined;
+
+  return async () => {
+    const now = Date.now();
+    if (expiresAt > now && cachedValue !== undefined) {
+      return cachedValue;
+    }
+    if (inflight) {
+      return inflight;
+    }
+    const run = reader()
+      .then((value) => {
+        cachedValue = value;
+        expiresAt = Date.now() + ttlMs;
+        return value;
+      })
+      .finally(() => {
+        if (inflight === run) {
+          inflight = undefined;
+        }
+      });
+    inflight = run;
+    return run;
+  };
+}
+
 export function requestSecurityLimits(res: Response): Readonly<SecurityLimits> {
   return res.locals.securityLimits ?? defaultSecurityLimits;
 }
@@ -33,6 +74,13 @@ export function rateLimitKey(req: Request, res: Response): string {
     return 'edge:' + res.locals.networkRateKey;
   return 'peer:' + ipKeyGenerator(req.socket.remoteAddress ?? 'unknown');
 }
+
+export function authenticatedRateLimitKey(req: Request, res: Response): string {
+  const userId = (req as { adminUser?: { id?: string } }).adminUser?.id;
+  const networkKey = rateLimitKey(req, res);
+  return userId ? `user:${userId}:${networkKey}` : networkKey;
+}
+
 export function loadSecurityLimits(read?: SecurityLimitsReader): RequestHandler {
   return async (_req, res, next) => {
     try {
@@ -47,23 +95,46 @@ export function loadSecurityLimits(read?: SecurityLimitsReader): RequestHandler 
     }
   };
 }
-export function createApiLimits() {
+
+const resolveStore = (prefix: string, explicitStore?: Store): Store | undefined => {
+  if (explicitStore) return explicitStore;
+  const client = getRateLimitRedisClient();
+  return client ? createRedisRateLimitStore(client, prefix) : undefined;
+};
+
+export function createApiLimits(store?: Store) {
   return rateLimit({
     windowMs: 60_000,
     limit: (_req, res) => requestSecurityLimits(res).apiPerMinute,
     keyGenerator: rateLimitKey,
+    store: resolveStore('ertad:rl:api:', store),
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     handler: (_req, res) =>
       res.status(429).json({ error: { code: 'RATE_LIMITED' }, requestId: res.locals.requestId }),
   });
 }
-export function createLoginLimits() {
+
+export function createLoginLimits(store?: Store) {
   return rateLimit({
     windowMs: 15 * 60_000,
     limit: (_req, res) => requestSecurityLimits(res).loginFailures,
     keyGenerator: rateLimitKey,
+    store: resolveStore('ertad:rl:login:', store),
     skipSuccessfulRequests: true,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
+    handler: (_req, res) =>
+      res.status(429).json({ error: { code: 'RATE_LIMITED' }, requestId: res.locals.requestId }),
+  });
+}
+
+export function createAuthenticatedUserLimits(store?: Store) {
+  return rateLimit({
+    windowMs: 60_000,
+    limit: (_req, res) => requestSecurityLimits(res).apiPerMinute,
+    keyGenerator: authenticatedRateLimitKey,
+    store: resolveStore('ertad:rl:user:', store),
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     handler: (_req, res) =>

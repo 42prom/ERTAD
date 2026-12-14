@@ -50,7 +50,7 @@ class _MessagesTabScreenState extends ConsumerState<MessagesTabScreen> {
       ),
     );
     if (!mounted) return;
-    ref.read(shellSessionProvider.notifier).refreshWorkspace();
+    ref.read(shellSessionProvider.notifier).refreshChannelsAndInbox();
   }
 
   Future<void> _startNewPrivateChat() async {

@@ -1,5 +1,13 @@
 import type { ProviderControl } from './modules/security/providerPolicy';
-import { createApiLimits, loadSecurityLimits, type SecurityLimitsReader } from './modules/security/securityLimits';
+import {
+  createRedisRateLimitStore,
+  getRateLimitRedisClient,
+} from './modules/security/redisRateLimitStore';
+import {
+  createApiLimits,
+  loadSecurityLimits,
+  type SecurityLimitsReader,
+} from './modules/security/securityLimits';
 import { randomUUID } from 'node:crypto';
 import express, { type ErrorRequestHandler, type Router } from 'express';
 import cors from 'cors';
@@ -58,8 +66,13 @@ export function createApp(checks: DependencyChecks, logger: Logger, origin: stri
     res.once('finish', () => telemetry.observe(res.statusCode, res.locals.securitySignal));
     next();
   });
+  const rateLimitRedis = getRateLimitRedisClient();
   app.use('/api/v1', rateLimit({
-    windowMs: 60_000, limit: 1200, standardHeaders: 'draft-8', legacyHeaders: false,
+    windowMs: 60_000,
+    limit: 1200,
+    store: rateLimitRedis ? createRedisRateLimitStore(rateLimitRedis, 'ertad:rl:global:') : undefined,
+    standardHeaders: 'draft-8',
+    legacyHeaders: false,
     handler: (_req, res) => res.status(429).json({ error: { code: 'RATE_LIMITED' }, requestId: res.locals.requestId }),
   }));
   if (network) app.use('/api/v1', network.guard);

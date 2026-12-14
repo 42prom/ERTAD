@@ -76,17 +76,15 @@ export async function territoryCommand(
       const response = (
         await client.query('SELECT ertad.territory_command($1,$2,$3,$4,$5) AS result', params)
       ).rows[0].result;
+      if (isRead) {
+        return response.data;
+      }
       await SecurityService.logAuditEventInTransaction(client, 'TERRITORY_COMMAND', response.audit);
       await client.query('SELECT ertad.review_identity($1,$2,$3)', [
         session.sessionId,
         session.sessionTokenHash,
         requiresStepUp,
       ]);
-      if (isRead) {
-        return (
-          await client.query('SELECT ertad.territory_command($1,$2,$3,$4,$5) AS result', params)
-        ).rows[0].result.data;
-      }
       return response.data;
     });
 
@@ -120,6 +118,25 @@ export function createTerritoryRouter(): Router {
   router.use((req, res, next) =>
     ['GET', 'HEAD'].includes(req.method) ? next() : requireAdminCsrf(req, res, next)
   );
+  router.get('/organizations', async (req, res, next) => {
+    try {
+      const result = await retryDeadlockedTransaction(async (client) => {
+        const q = await client.query<{ result: unknown }>(
+          'SELECT ertad.territory_discover_organizations($1, $2) AS result',
+          [req.adminSession!.sessionId, req.adminSession!.sessionTokenHash]
+        );
+        return q.rows[0]?.result ?? { items: [] };
+      });
+      res.set('Cache-Control', 'no-store').json(result);
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === '42501') {
+        next(new ReviewError(403, 'ACCESS_DENIED'));
+        return;
+      }
+      next(error);
+    }
+  });
   for (const [method, path, operation] of [
     ['get', '/catalogue', 'catalogue'],
     ['get', '/groups', 'groups'],

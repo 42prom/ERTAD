@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { transaction } from '../../db/client';
+import { retryDeadlockedTransaction } from '../../db/client';
 import { SecurityService } from '../../services/security';
 import { requireAdmin } from '../../middleware/auth';
 import { requireAdminCsrf } from '../../middleware/adminAuthorization';
@@ -44,14 +44,18 @@ export async function inboxCommand(
       'organizationId' in args ? args.organizationId : null,
       JSON.stringify(args),
     ];
+  const isRead = operation !== 'read';
   try {
-    const out = await transaction(async (client) => {
+    const out = await retryDeadlockedTransaction(async (client) => {
       await client.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
       const query = 'SELECT ertad.inbox_command($1,$2,$3,$4,$5) AS result';
       const response = (await client.query(query, params)).rows[0].result;
+      if (isRead) {
+        return response.data;
+      }
       await SecurityService.logAuditEventInTransaction(client, 'INBOX_COMMAND', response.audit);
-      // Recheck current scope/expiry after audit. Reads are monotonic and exact-version
-      // acknowledgements are idempotent; repeating cannot consume a newer notification.
+      // Recheck current scope/expiry after audit. Exact-version acknowledgements are
+      // idempotent; repeating cannot consume a newer notification.
       return (await client.query(query, params)).rows[0].result.data;
     });
     if (operation === 'read') {

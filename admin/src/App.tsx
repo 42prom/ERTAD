@@ -1,7 +1,7 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import Login from './pages/Login';
-import { authApi } from './api/client';
+import { ADMIN_AUTH_EXPIRED_EVENT, authApi } from './api/client';
 
 const Layout = lazy(() => import('./components/Layout'));
 const SettingsLayout = lazy(() => import('./components/SettingsLayout'));
@@ -101,17 +101,56 @@ function RequireAdmin({ children, status }: { children: React.ReactNode; status:
   return <>{children}</>;
 }
 
+const GUEST_PUBLIC_ROUTES = new Set([
+  '/activate',
+  '/recover',
+  '/verify-email',
+  '/verify-email-change',
+]);
+
+let inFlightMePromise: Promise<void> | null = null;
+
 function App() {
-  const [authStatus, setAuthStatus] = useState<AuthStatus>('checking');
+  const isGuestPublicRoute = GUEST_PUBLIC_ROUTES.has(window.location.pathname);
+  const [authStatus, setAuthStatus] = useState<AuthStatus>(
+    isGuestPublicRoute ? 'guest' : 'checking',
+  );
 
   useEffect(() => {
-    authApi.me()
-      .then(response => {
-        sessionStorage.setItem('admin_csrf', response.csrfToken);
-        sessionStorage.setItem('admin_user', JSON.stringify(response.user));
-        setAuthStatus('authenticated');
-      })
-      .catch(() => setAuthStatus('guest'));
+    if (GUEST_PUBLIC_ROUTES.has(window.location.pathname)) {
+      return;
+    }
+    let live = true;
+    if (!inFlightMePromise) {
+      inFlightMePromise = authApi
+        .me()
+        .then((response) => {
+          sessionStorage.setItem('admin_csrf', response.csrfToken);
+          sessionStorage.setItem('admin_user', JSON.stringify(response.user));
+          if (live) setAuthStatus('authenticated');
+        })
+        .catch(() => {
+          if (live) setAuthStatus('guest');
+        })
+        .finally(() => {
+          inFlightMePromise = null;
+        });
+    } else {
+      void inFlightMePromise.then(() => {
+        if (!live) return;
+        const user = sessionStorage.getItem('admin_user');
+        setAuthStatus(user ? 'authenticated' : 'guest');
+      });
+    }
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const onExpired = () => setAuthStatus('guest');
+    window.addEventListener(ADMIN_AUTH_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(ADMIN_AUTH_EXPIRED_EVENT, onExpired);
   }, []);
 
   return (
@@ -140,7 +179,7 @@ function App() {
               path="/"
               element={
                 <RequireAdmin status={authStatus}>
-                  <Layout />
+                  <Layout onLogout={() => setAuthStatus('guest')} />
                 </RequireAdmin>
               }
             >

@@ -7,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../screens/auth/sign_in_screen.dart';
 import '../../screens/settings/help_screen.dart';
 import '../../services/localization_service.dart';
+import '../feedback/ertad_feedback.dart';
 import '../state/shell_providers.dart';
 import '../theme/ertad_theme.dart';
 import '../widgets/ertad_ui.dart';
@@ -165,9 +166,17 @@ class AccountPrivacySheet extends ConsumerWidget {
                           );
                           if (confirmed == true) {
                             HapticFeedback.lightImpact();
-                            ref
-                                .read(shellSessionProvider.notifier)
-                                .setPrivacyLevel(target);
+                            try {
+                              await ref
+                                  .read(shellSessionProvider.notifier)
+                                  .setPrivacyLevel(target);
+                            } catch (err) {
+                              if (context.mounted) {
+                                ref
+                                    .read(ertadFeedbackProvider.notifier)
+                                    .showError(err);
+                              }
+                            }
                           }
                         },
                       ),
@@ -208,8 +217,12 @@ class AccountPrivacySheet extends ConsumerWidget {
                                   enabled: enabled,
                                   handle: handle,
                                 );
-                          } catch (_) {
-                            // Non-blocking in offline/preview mode.
+                          } catch (err) {
+                            if (context.mounted) {
+                              ref
+                                  .read(ertadFeedbackProvider.notifier)
+                                  .showError(err);
+                            }
                           }
                         },
                       ),

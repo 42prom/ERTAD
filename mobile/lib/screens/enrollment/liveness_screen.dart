@@ -1,7 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 import 'package:camera/camera.dart';
-import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' show ProviderScope;
@@ -10,8 +9,10 @@ import 'package:flutter_image_compress/flutter_image_compress.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/feedback/ertad_feedback.dart';
+import '../../core/network/mobile_api_client.dart';
 import '../../core/state/shell_providers.dart';
 import '../../models/verification_models.dart';
+import '../../services/device_attestation_service.dart';
 import '../../services/interfaces/i_api_service.dart';
 import '../../services/liveness/liveness_controller.dart';
 import '../../services/liveness/image_format_converter.dart';
@@ -304,13 +305,31 @@ class _LivenessScreenState extends State<LivenessScreen>
       final platform = Platform.isIOS ? 'ios' : 'android';
       final deviceId = await StorageService().getOrCreateInstallationId();
       if (widget.reauthOnly) {
-        final res = await api.reauthBiometric(
-          deviceId: deviceId,
-          platform: platform,
-          livenessScore: 0.96,
-          faceMatchScore: 0.92,
-          selfieBase64: selfieBase64.isNotEmpty ? selfieBase64 : null,
-        );
+        Map<String, dynamic> res;
+        try {
+          res = await api.reauthBiometric(
+            deviceId: deviceId,
+            platform: platform,
+            selfieBase64: selfieBase64.isNotEmpty ? selfieBase64 : null,
+          );
+        } on MobileApiException catch (e) {
+          if (e.code != 'ATTESTATION_REQUIRED') rethrow;
+          final chal = await api.requestAttestationChallenge(platform);
+          final nonce = chal['nonce']?.toString() ?? '';
+          if (nonce.isEmpty) {
+            throw Exception('Attestation challenge unavailable');
+          }
+          final evidence = await DeviceAttestationService.getAttestationEvidence(nonce);
+          res = await api.reauthBiometric(
+            deviceId: deviceId,
+            platform: evidence.platform,
+            selfieBase64: selfieBase64.isNotEmpty ? selfieBase64 : null,
+            attestationToken: evidence.token,
+            attestationNonce: nonce,
+            attestationProvider: evidence.provider,
+          );
+          await DeviceAttestationService.confirmAppAttestRegistration();
+        }
         await container.read(shellSessionProvider.notifier).refreshWorkspace();
         if (!mounted) return;
         final evaluated = res['faceMatchEvaluated'] == true;
@@ -332,22 +351,17 @@ class _LivenessScreenState extends State<LivenessScreen>
       if (nonce.isEmpty) {
         throw Exception('Attestation challenge unavailable');
       }
+      final evidence = await DeviceAttestationService.getAttestationEvidence(nonce);
       await api.verifyDeviceAttestation(
-        platform: platform,
-        provider: platform == 'ios' ? 'app_attest' : 'play_integrity_standard',
+        platform: evidence.platform,
+        provider: evidence.provider,
         deviceId: deviceId,
         appId: 'ge.ertad.mobile',
         nonce: nonce,
-        token: 'dev-attest-${DateTime.now().millisecondsSinceEpoch}',
+        token: evidence.token,
         counter: DateTime.now().millisecondsSinceEpoch ~/ 1000,
       );
-      final templateDigest = sha256
-          .convert(
-            utf8.encode(
-              'ertad-tpl-v1:$selfieBase64:${widget.docPortraitBase64}',
-            ),
-          )
-          .toString();
+      await DeviceAttestationService.confirmAppAttestRegistration();
       final fallbackName = '${widget.firstName ?? ''} ${widget.lastName ?? ''}'
           .trim();
       final effectiveLegalName =
@@ -358,12 +372,9 @@ class _LivenessScreenState extends State<LivenessScreen>
         deviceId: deviceId,
         sodCscaVerified: widget.m4SodCscaVerified,
         citizenshipCountry: (widget.m4CitizenshipCountry ?? 'GE').toUpperCase(),
-        livenessScore: 0.96,
-        faceMatchScore: 0.92,
         personSubjectKey:
             widget.m4PersonSubjectKey ??
             'm4-subject-${DateTime.now().millisecondsSinceEpoch}',
-        biometricTemplate: 'ertad-tpl-v1:$templateDigest',
         docPortraitBase64: widget.docPortraitBase64.isNotEmpty
             ? widget.docPortraitBase64
             : null,

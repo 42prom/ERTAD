@@ -10,6 +10,7 @@ import '../../../core/theme/ertad_theme.dart';
 import '../../../core/widgets/ertad_ui.dart';
 import '../../../models/poll.dart';
 import '../../../screens/dashboard/poll_card.dart';
+import '../../../screens/enrollment/intro_screen.dart';
 import '../../../services/service_locator.dart';
 import 'create_poll_sheet.dart';
 
@@ -34,7 +35,11 @@ class _PollsTabScreenState extends ConsumerState<PollsTabScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    if (widget.pollsLoader != null) {
+      _load();
+    } else {
+      _loading = false;
+    }
   }
 
   @override
@@ -158,16 +163,14 @@ class _PollsTabScreenState extends ConsumerState<PollsTabScreen> {
   @override
   Widget build(BuildContext context) {
     final session = ref.watch(shellSessionProvider);
-    final requestedSegment = ref.watch(pollsSegmentRequestProvider);
-    if (requestedSegment != null) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
+    ref.listen<int?>(pollsSegmentRequestProvider, (_, next) {
+      if (next != null) {
         ref.read(pollsSegmentRequestProvider.notifier).state = null;
-        if (_filterIndex != requestedSegment) {
-          setState(() => _filterIndex = requestedSegment);
+        if (_filterIndex != next && mounted) {
+          setState(() => _filterIndex = next);
         }
-      });
-    }
+      }
+    });
     final controller = ref.watch(tabScrollRegistryProvider).controllerFor(4);
 
     List<Poll> mergeUnique(Iterable<Poll> first, Iterable<Poll> second) {
@@ -296,6 +299,32 @@ class _PollsTabScreenState extends ConsumerState<PollsTabScreen> {
             body: _errorMessage!,
             actionLabel: shellTr(context, 'retry', fallback: 'Retry'),
             onAction: _load,
+          )
+        else if (visible.isEmpty &&
+            session.isLiveConnected &&
+            session.m4AssuranceLevel != 'biometric_verified')
+          ErtadEmptyState(
+            icon: Icons.verified_user_outlined,
+            tone: ErtadTone.primary,
+            title: shellTr(
+              context,
+              'zt_polls_title',
+              fallback: 'Verification required to vote',
+            ),
+            body: shellTr(
+              context,
+              'zt_banner_home',
+              fallback:
+                  'Complete eID biometric verification to unlock chats, voting, and tasks.',
+            ),
+            actionLabel: shellTr(
+              context,
+              'profile_verify_cta',
+              fallback: 'Verify identity',
+            ),
+            onAction: () => Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(builder: (_) => const IntroScreen()),
+            ),
           )
         else if (visible.isEmpty)
           ErtadEmptyState(

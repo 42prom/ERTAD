@@ -20,6 +20,7 @@ module.exports = {
   testPathIgnorePatterns: [
     '/node_modules/',
     'tests/foundation.test.ts', // Executed by Node's test runner.
+    'tests/phase3-routers.test.ts', // Executed by Node's ESM test runner.
     'tests/enrollment-e2e.test.ts',
     'tests/auth.test.ts',
     'tests/nonce.test.ts',
