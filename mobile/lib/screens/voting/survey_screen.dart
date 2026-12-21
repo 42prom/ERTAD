@@ -208,13 +208,7 @@ class _SurveyScreenState extends State<SurveyScreen> {
     return _currentQuestionAnswered;
   }
 
-  bool get _isClosed {
-    final raw = widget.poll.endAt;
-    if (raw == null || raw.isEmpty) return false;
-    final parsed = DateTime.tryParse(raw);
-    if (parsed == null) return false;
-    return !parsed.isAfter(DateTime.now().toUtc());
-  }
+  bool get _isClosed => widget.poll.isClosed;
 
   bool get _isReadOnly => widget.poll.hasVoted || _isClosed;
 

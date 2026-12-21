@@ -195,7 +195,7 @@ try {
           apiPerMinute: 120,
           loginFailures: 5,
           lockoutMinutes: 15,
-          anonymousMinElectorate: 10,
+          anonymousMinElectorate: 2,
         },
       );
       await operator
@@ -256,7 +256,7 @@ try {
         apiPerMinute: 60,
         loginFailures: 3,
         lockoutMinutes: 5,
-        anonymousMinElectorate: 10,
+        anonymousMinElectorate: 2,
       });
       await inspect(reviewInput(stale)).expect(409);
       await inspect(reviewInput(stale, "reject")).expect(200);
@@ -514,7 +514,7 @@ try {
   await check(
     "admin controls anonymous poll minimum electorate (k) via dual-approved policy without hardcoded threshold",
     async () => {
-      assert.equal((await readLimits()).anonymousMinElectorate, 10);
+      assert.equal((await readLimits()).anonymousMinElectorate, 2);
       await propose({
         requestId: randomUUID(),
         expectedVersion: 4,

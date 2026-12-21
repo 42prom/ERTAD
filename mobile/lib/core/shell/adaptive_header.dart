@@ -156,7 +156,7 @@ class AdaptiveHeader extends ConsumerWidget {
                           showAccountPrivacySheet(context);
                         },
                         child: Icon(
-                          Icons.tune_rounded,
+                          Icons.settings_outlined,
                           color: p.text,
                           size: 20,
                         ),

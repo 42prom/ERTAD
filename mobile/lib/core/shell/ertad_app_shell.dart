@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
-import '../feedback/ertad_feedback.dart';
 import '../state/shell_providers.dart';
 import '../theme/ertad_theme.dart';
 import 'adaptive_header.dart';
@@ -13,7 +12,7 @@ import 'tab_scroll_registry.dart';
 
 /// Shared universal iOS & Android adaptive scaffold hosting the 5 primary tabs
 /// with frosted header/footer, smooth branch fade, scroll-to-top, and unified feedback.
-class ErtadAppShell extends ConsumerWidget {
+class ErtadAppShell extends ConsumerStatefulWidget {
   final StatefulNavigationShell navigationShell;
 
   const ErtadAppShell({super.key, required this.navigationShell});
@@ -30,11 +29,40 @@ class ErtadAppShell extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ErtadAppShell> createState() => _ErtadAppShellState();
+}
+
+class _ErtadAppShellState extends ConsumerState<ErtadAppShell>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final notifier = ref.read(shellSessionProvider.notifier);
+    if (state == AppLifecycleState.resumed) {
+      notifier.resumeRealtime();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      notifier.pauseRealtime();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final p = context.ertad;
     final session = ref.watch(shellSessionProvider);
     final scrollRegistry = ref.watch(tabScrollRegistryProvider);
-    final idx = navigationShell.currentIndex;
+    final idx = widget.navigationShell.currentIndex;
     final overlayStyle = SystemUiOverlayStyle(
       statusBarColor: Colors.transparent,
       statusBarIconBrightness: p.isDark ? Brightness.light : Brightness.dark,
@@ -54,8 +82,7 @@ class ErtadAppShell extends ConsumerWidget {
         backgroundColor: p.background,
         extendBody: true,
         extendBodyBehindAppBar: true,
-        body: ErtadFeedbackOverlay(
-          child: Stack(
+        body: Stack(
             children: [
               TweenAnimationBuilder<double>(
                 key: ValueKey<int>(idx),
@@ -71,17 +98,18 @@ class ErtadAppShell extends ConsumerWidget {
                     ),
                   );
                 },
-                child: navigationShell,
+                child: widget.navigationShell,
               ),
               Positioned(
                 top: 0,
                 left: 0,
                 right: 0,
-                child: AdaptiveHeader(title: titleForIndex(context, idx)),
+                child: AdaptiveHeader(
+                  title: ErtadAppShell.titleForIndex(context, idx),
+                ),
               ),
             ],
           ),
-        ),
         bottomNavigationBar: FloatingBottomDock(
           currentIndex: idx,
           messagesBadge: session.unreadMessagesCount + session.unreadInboxCount,
@@ -89,9 +117,12 @@ class ErtadAppShell extends ConsumerWidget {
           pollsBadge: session.openDecisionsCount,
           onReselect: (tabIdx) => scrollRegistry.scrollToTop(tabIdx),
           onTap: (target) {
-            navigationShell.goBranch(
+            if (target != widget.navigationShell.currentIndex) {
+              ref.read(shellSessionProvider.notifier).maybeRefreshOnTabSwitch();
+            }
+            widget.navigationShell.goBranch(
               target,
-              initialLocation: target == navigationShell.currentIndex,
+              initialLocation: target == widget.navigationShell.currentIndex,
             );
           },
         ),

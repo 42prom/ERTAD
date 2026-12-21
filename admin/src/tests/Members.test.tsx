@@ -21,7 +21,11 @@ vi.mock("../api/members", () => ({
     contexts: vi.fn(),
     units: vi.fn(),
     list: vi.fn(),
+    exportSegment: vi.fn(),
     detail: vi.fn(),
+    listSegments: vi.fn(),
+    saveSegment: vi.fn(),
+    deleteSegment: vi.fn(),
   },
 }));
 const row: DirectoryMember = {
@@ -78,6 +82,7 @@ function mount() {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  window.localStorage.clear();
   vi.mocked(membersApi.contexts).mockResolvedValue([
     { id: "org", name: "ERTAD" },
   ]);
@@ -94,6 +99,12 @@ beforeEach(() => {
     pageSize: 25,
   });
   vi.mocked(membersApi.detail).mockResolvedValue(detail);
+  vi.mocked(membersApi.listSegments).mockResolvedValue({ items: [] });
+  vi.mocked(membersApi.exportSegment).mockResolvedValue({
+    items: [row],
+    total: 1,
+    truncated: false,
+  });
 });
 it("loads the scoped directory and debounces name/role filters without putting protected terms in URLs", async () => {
   mount();
@@ -298,4 +309,259 @@ it("distinguishes denied access from an authorized empty result", async () => {
   await screen.findByText("You do not have permission to browse members.");
   expect(membersApi.list).not.toHaveBeenCalled();
   expect(screen.queryByText("No members match these filters.")).toBeNull();
+});
+
+it("filters and sorts 2-member small audiences without k>=10 hiding and updates live count", async () => {
+  const secondMember: DirectoryMember = {
+    id: "44444444-1234-4321-8123-012345678902",
+    displayName: "Verified Top Member",
+    points: "42",
+    verificationStatus: {
+      assuranceLevel: "biometric_verified",
+      sodCscaVerified: true,
+      citizenshipCountry: "GE",
+      verifiedAt: "2026-12-01T00:00:00Z",
+      hasWebAccount: true,
+      documentCount: 1,
+      activeDeviceCount: 1,
+      linkedGoogleCount: 1,
+    },
+    memberships: row.memberships,
+  };
+  vi.mocked(membersApi.list).mockResolvedValue({
+    items: [row, secondMember],
+    total: 2,
+    page: 1,
+    pageSize: 25,
+    verifiedTotal: 1,
+    unverifiedTotal: 1,
+  });
+  mount();
+  await screen.findByRole("button", { name: "Verified Top Member" });
+  expect(screen.getByTestId("live-audience-count")).toHaveTextContent("2");
+
+  // Sort by points descending
+  fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "points" } });
+  fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "desc" } });
+  const rowsAfterSort = screen.getAllByRole("row");
+  expect(rowsAfterSort[1]).toHaveTextContent("Verified Top Member");
+
+  // Filter down to 1 member using Min points and SOD/CSCA (works cleanly below k=10)
+  fireEvent.change(screen.getByLabelText("Min points"), { target: { value: "30" } });
+  fireEvent.change(screen.getByLabelText("SOD/CSCA"), { target: { value: "yes" } });
+  expect(screen.getByTestId("live-audience-count")).toHaveTextContent("1");
+  expect(screen.queryByRole("button", { name: row.displayName! })).toBeNull();
+  expect(screen.getByRole("button", { name: "Verified Top Member" })).toBeVisible();
+});
+
+it("saves, re-applies, deletes custom segments and triggers 1-click targeting actions", async () => {
+  const verifiedRow: DirectoryMember = {
+    ...row,
+    points: "25",
+    verificationStatus: {
+      assuranceLevel: "biometric_verified",
+      sodCscaVerified: true,
+      citizenshipCountry: "GE",
+      verifiedAt: "2026-12-01T00:00:00Z",
+      hasWebAccount: true,
+      documentCount: 1,
+      activeDeviceCount: 1,
+      linkedGoogleCount: 1,
+    },
+  };
+  vi.mocked(membersApi.list).mockResolvedValue({
+    items: [verifiedRow],
+    total: 1,
+    page: 1,
+    pageSize: 25,
+  });
+  mount();
+  await screen.findByRole("button", { name: row.displayName! });
+
+  fireEvent.change(screen.getByLabelText("Min points"), { target: { value: "20" } });
+  fireEvent.change(screen.getByLabelText("Segment name"), { target: { value: "VIP Testers" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+  expect(await screen.findByRole("button", { name: "VIP Testers" })).toBeVisible();
+
+  fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
+  expect((screen.getByLabelText("Min points") as HTMLInputElement).value).toBe("");
+
+  fireEvent.click(screen.getByRole("button", { name: "VIP Testers" }));
+  expect((screen.getByLabelText("Min points") as HTMLInputElement).value).toBe("20");
+
+  // Trigger 1-Click Targeting to Decisions without leaking protected terms in URL
+  fireEvent.click(screen.getByRole("button", { name: "Launch decision" }));
+  const loc = screen.getByTestId("location").textContent ?? "";
+  expect(loc).toContain('"path":"/decisions"');
+  expect(loc).toContain('"count":1');
+  expect(loc).toContain(row.id);
+
+  // Delete saved segment
+  fireEvent.click(screen.getByRole("button", { name: "Delete segment VIP Testers" }));
+  expect(screen.queryByRole("button", { name: "VIP Testers" })).toBeNull();
+});
+
+it("supports AND/OR combinator filtering across phone, region, tasks, votes and joined dates", async () => {
+  const memberA: DirectoryMember = {
+    id: "55555555-1234-4321-8123-012345678901",
+    displayName: "Tbilisi Phone Member",
+    points: "10",
+    verificationStatus: {
+      assuranceLevel: "biometric_verified",
+      sodCscaVerified: true,
+      citizenshipCountry: "GE",
+      verifiedAt: "2026-12-01T00:00:00Z",
+      hasWebAccount: false,
+      hasPhone: true,
+      regionCode: "GE-TB",
+      documentCount: 1,
+      activeDeviceCount: 1,
+      linkedGoogleCount: 1,
+    },
+    engagement: { verifiedTasksCount: 3, votesCount: 0 },
+    memberships: [
+      {
+        ...row.memberships[0],
+        validFrom: "2026-06-01T00:00:00Z",
+      },
+    ],
+  };
+  const memberB: DirectoryMember = {
+    id: "55555555-1234-4321-8123-012345678902",
+    displayName: "Kakheti Voter Member",
+    points: "5",
+    verificationStatus: {
+      assuranceLevel: "unverified",
+      sodCscaVerified: false,
+      citizenshipCountry: "",
+      verifiedAt: null,
+      hasWebAccount: false,
+      hasPhone: false,
+      regionCode: "GE-KA",
+      documentCount: 0,
+      activeDeviceCount: 0,
+      linkedGoogleCount: 1,
+    },
+    engagement: { verifiedTasksCount: 0, votesCount: 4 },
+    memberships: [
+      {
+        ...row.memberships[0],
+        validFrom: "2026-01-15T00:00:00Z",
+      },
+    ],
+  };
+  vi.mocked(membersApi.list).mockResolvedValue({
+    items: [memberA, memberB],
+    total: 2,
+    page: 1,
+    pageSize: 25,
+  });
+  mount();
+  await screen.findByRole("button", { name: "Tbilisi Phone Member" });
+
+  // AND mode: region=GE-TB AND minVotes=2 -> 0 match
+  fireEvent.change(screen.getByLabelText("Region"), { target: { value: "GE-TB" } });
+  fireEvent.change(screen.getByLabelText("Min votes"), { target: { value: "2" } });
+  expect(screen.getByTestId("live-audience-count")).toHaveTextContent("0");
+
+  // OR mode: region=GE-TB OR minVotes=2 -> both match
+  fireEvent.change(screen.getByLabelText("Match logic"), { target: { value: "any" } });
+  expect(screen.getByTestId("live-audience-count")).toHaveTextContent("2");
+  expect(screen.getByRole("button", { name: "Tbilisi Phone Member" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Kakheti Voter Member" })).toBeVisible();
+
+  // Sort by Votes desc -> Kakheti Voter Member first
+  fireEvent.change(screen.getByLabelText("Sort by"), { target: { value: "votes" } });
+  fireEvent.change(screen.getByLabelText("Sort order"), { target: { value: "desc" } });
+  expect(screen.getAllByRole("row")[1]).toHaveTextContent("Kakheti Voter Member");
+
+  // Clear and test Phone + Joined after
+  fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
+  fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "yes" } });
+  fireEvent.change(screen.getByLabelText("Joined after"), {
+    target: { value: "2026-05-01" },
+  });
+  expect(screen.getByTestId("live-audience-count")).toHaveTextContent("1");
+  expect(screen.getByRole("button", { name: "Tbilisi Phone Member" })).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Kakheti Voter Member" })).toBeNull();
+});
+
+it("renders 100k+ server-segmented live estimator, server-saved segments, and 1-click /events targeting", async () => {
+  vi.mocked(membersApi.listSegments).mockResolvedValue({
+    items: [
+      {
+        id: "seg-srv-1",
+        name: "Server VIP",
+        definition: {
+          search: "",
+          role: "",
+          status: "active",
+          verification: "verified",
+          unitId: "",
+          unitName: "",
+          facets: { regionCode: "GE-TB", matchMode: "all" },
+        },
+        createdAt: "2026-12-01T00:00:00Z",
+        updatedAt: "2026-12-01T00:00:00Z",
+      },
+    ],
+  });
+  vi.mocked(membersApi.saveSegment).mockResolvedValue({
+    id: "seg-srv-2",
+    name: "Saved Campaign",
+    definition: {
+      search: "",
+      role: "",
+      status: "active",
+      verification: "all",
+      unitId: "",
+      unitName: "",
+      facets: {},
+    },
+    createdAt: "2026-12-02T00:00:00Z",
+    updatedAt: "2026-12-02T00:00:00Z",
+  });
+  vi.mocked(membersApi.deleteSegment).mockResolvedValue({
+    deleted: true,
+    id: "seg-srv-2",
+  });
+  vi.mocked(membersApi.list).mockResolvedValue({
+    items: [row],
+    total: 102450,
+    baseTotal: 120000,
+    filteredVerifiedTotal: 81960,
+    matchedIdsPreview: [row.id],
+    serverSegmented: true,
+    page: 1,
+    pageSize: 25,
+  });
+
+  mount();
+  await screen.findByRole("button", { name: row.displayName! });
+  expect(screen.getByTestId("live-audience-count")).toHaveTextContent("102,450");
+  expect(screen.getByText("Server VIP")).toBeVisible();
+
+  // Save a server-backed segment
+  fireEvent.change(screen.getByLabelText("Segment name"), {
+    target: { value: "Saved Campaign" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save segment" }));
+  await screen.findByRole("button", { name: "Saved Campaign" });
+  expect(membersApi.saveSegment).toHaveBeenCalledWith(
+    expect.objectContaining({ organizationId: "org", name: "Saved Campaign" }),
+  );
+
+  // Trigger 1-Click Targeting to /events
+  fireEvent.click(screen.getByRole("button", { name: "Schedule event" }));
+  const loc = screen.getByTestId("location").textContent ?? "";
+  expect(loc).toContain('"path":"/events"');
+  expect(loc).toContain('"count":102450');
+
+  // Delete server-backed segment
+  fireEvent.click(
+    screen.getByRole("button", { name: "Delete segment Saved Campaign" }),
+  );
+  await waitFor(() => {
+    expect(membersApi.deleteSegment).toHaveBeenCalledWith("org", "seg-srv-2");
+  });
 });

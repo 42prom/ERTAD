@@ -11,13 +11,14 @@ const denied = names.filter(name => {
     || /^(agents|claude|project_rules|audit_.*|discovery_report|comparative_insights|learnings.*|fix_log|ship_ready_verdict|security_threats|store_compliance|positioning_charter)\.md$/.test(file)
     || (file.endsWith('.md') && file.includes('prompt'))
     || (file === '.env' || (file.startsWith('.env.') && file !== '.env.example'))
-    || /\.(pem|key|dump)$/.test(file);
+    || /^(key\.properties|google-services\.json|googleservice-info\.plist|cloudflared\.yml)$/.test(file)
+    || /\.(pem|key|dump|jks|keystore|p12|pfx)$/.test(file);
 });
 if (denied.length) throw new Error(`Local or sensitive files would be published:\n${denied.join('\n')}`);
 // Also detect accidental inclusion of this workspace's generated credentials.
 const envPath = resolve(root, '.env');
 const secrets = existsSync(envPath) ? readFileSync(envPath, 'utf8').split(/\r?\n/)
-  .filter(line => /^(POSTGRES_PASSWORD|APP_DB_PASSWORD|REDIS_PASSWORD|S3_SECRET_KEY|API_KEY_ENCRYPTION_SECRET)=/.test(line))
+  .filter(line => /^(POSTGRES_PASSWORD|APP_DB_PASSWORD|REDIS_PASSWORD|S3_SECRET_KEY|API_KEY_ENCRYPTION_SECRET|HMAC_LOOKUP_SECRET|ERTAD_PROXY_SECRET|ERTAD_NETWORK_IP_KEY|BIOMETRIC_SERVICE_TOKEN|DEVICE_HASH_SECRET)=/.test(line))
   .map(line => line.slice(line.indexOf('=') + 1)).filter(value => value.length >= 16) : [];
 const adminAccess = resolve(root, '.local/admin-access.json');
 if (existsSync(adminAccess)) {

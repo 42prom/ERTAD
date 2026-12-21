@@ -169,4 +169,20 @@ describe('production security validation', () => {
       assertProductionSecurityConfiguration(environment, resolverFor(environment))
     ).toThrow(/POLL_STATUS_MONITOR_ENABLED must be explicitly set/);
   });
+
+  it('allows MIN_K_ANONYMITY >= 1 for small 2+ member groups while rejecting < 1', () => {
+    for (const allowed of ['1', '2']) {
+      const environment = validProductionEnvironment();
+      environment.MIN_K_ANONYMITY = allowed;
+      expect(() =>
+        assertProductionSecurityConfiguration(environment, resolverFor(environment))
+      ).not.toThrow();
+    }
+
+    const zeroEnv = validProductionEnvironment();
+    zeroEnv.MIN_K_ANONYMITY = '0';
+    expect(() =>
+      assertProductionSecurityConfiguration(zeroEnv, resolverFor(zeroEnv))
+    ).toThrow(/MIN_K_ANONYMITY must be an integer of at least 1/);
+  });
 });

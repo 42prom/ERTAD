@@ -23,7 +23,7 @@ try {
     sharp.concurrency(1);
     const photo = sharp(source, { limitInputPixels: 16000000, failOn: 'warning' });
     const metadata = await photo.metadata();
-    if (!['png', 'jpeg'].includes(metadata.format) || (metadata.pages ?? 1) !== 1)
+    if (!['png', 'jpeg', 'webp'].includes(metadata.format) || (metadata.pages ?? 1) !== 1)
       throw new Error();
     output = await photo
       .rotate()
@@ -32,6 +32,24 @@ try {
       .png()
       .timeout({ seconds: 10 })
       .toBuffer();
+  } else if (process.argv[2] === 'image_webp') {
+    sharp.cache(false);
+    sharp.concurrency(1);
+    const photo = sharp(source, { limitInputPixels: 16000000, failOn: 'warning' });
+    const metadata = await photo.metadata();
+    if (!['png', 'jpeg', 'webp'].includes(metadata.format) || (metadata.pages ?? 1) !== 1)
+      throw new Error();
+    const { data, info } = await photo
+      .rotate()
+      .resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true })
+      .toColourspace('srgb')
+      .webp({ quality: 82 })
+      .timeout({ seconds: 10 })
+      .toBuffer({ resolveWithObject: true });
+    const header = Buffer.alloc(8);
+    header.writeUInt32BE(info.width, 0);
+    header.writeUInt32BE(info.height, 4);
+    output = Buffer.concat([header, data]);
   } else if (process.argv[2] === 'pdf') {
     const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
     const task = getDocument({

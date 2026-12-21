@@ -6,7 +6,9 @@ import {
   useState,
   type FormEvent,
 } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import TargetAudienceBanner from "../components/TargetAudienceBanner";
+import type { TargetAudiencePayload } from "../components/memberAudience";
 import { CalendarDays, CalendarPlus, CheckCircle2, Copy, Plus } from "lucide-react";
 import { eventsApi, type EventDetail, type EventWrite } from "../api/events";
 import { downloadEventIcs } from "../utils/ics";
@@ -15,6 +17,7 @@ import { workApi, type WorkUnit, type WorkWrite } from "../api/work";
 import { demoApi } from "../api/demo";
 import { useConsolePreferences } from "../components/useConsolePreferences";
 import { useInboxTarget } from "../components/useInboxTarget";
+import { TasksHubTabs } from "../components/ConsoleSectionTabs";
 import Card from "../components/ui/Card";
 import Button from "../components/ui/Button";
 import Input from "../components/ui/Input";
@@ -34,6 +37,13 @@ export default function Events() {
       [language],
     );
   const navigate = useNavigate();
+  const location = useLocation();
+  const [targetAudience, setTargetAudience] =
+    useState<TargetAudiencePayload | null>(
+      () =>
+        (location.state as { targetAudience?: TargetAudiencePayload } | null)
+          ?.targetAudience ?? null,
+    );
   const [org, setOrg] = useState(""),
     [loadedUnits, setUnits] = useState<WorkUnit[]>([]),
     [demo, setDemo] = useState(false);
@@ -291,7 +301,10 @@ export default function Events() {
       unitId:
         (kind === "task" || kind === "event_edit") && detail
           ? detail.unitId
-          : (units.find((u) => u.canCreate)?.id ?? ""),
+          : targetAudience?.unitId &&
+              units.some((u) => u.id === targetAudience.unitId && u.canCreate)
+            ? targetAudience.unitId
+            : (units.find((u) => u.canCreate)?.id ?? ""),
       title:
         (kind === "event_edit" || kind === "event_clone") && detail
           ? detail.title
@@ -406,6 +419,12 @@ export default function Events() {
       : t("ავტომატური ჯილდოს გარეშე", "No automatic reward");
   return (
     <div className="review-page task-page space-y-6">
+      <TasksHubTabs />
+      <TargetAudienceBanner
+        audience={targetAudience}
+        language={language === "ka" ? "ka" : "en"}
+        onDismiss={() => setTargetAudience(null)}
+      />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
@@ -757,7 +776,8 @@ export default function Events() {
                   </p>
                 </div>
                 {detail.status === "open" &&
-                  new Date(detail.endsAt).getTime() > now && (
+                  new Date(detail.endsAt).getTime() > now &&
+                  detail.canParticipate !== false && (
                     <div className="flex flex-wrap gap-2">
                       {(!detail.myRsvp || detail.myRsvp.status === "cancelled") && (
                         <Button

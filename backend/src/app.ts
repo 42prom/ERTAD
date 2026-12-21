@@ -1,11 +1,11 @@
 import type { ProviderControl } from './modules/security/providerPolicy';
 import {
   createRedisRateLimitStore,
-  getRateLimitRedisClient,
 } from './modules/security/redisRateLimitStore';
 import {
   createApiLimits,
   loadSecurityLimits,
+  rateLimitKey,
   type SecurityLimitsReader,
 } from './modules/security/securityLimits';
 import { randomUUID } from 'node:crypto';
@@ -31,7 +31,7 @@ async function healthy(check: () => Promise<unknown>): Promise<boolean> {
   finally { clearTimeout(timer); }
 }
 
-export function createApp(checks: DependencyChecks, logger: Logger, origin: string, localAdmin?: Router, network?: NetworkControl, limitsReader?: SecurityLimitsReader, providerControl?: ProviderControl, localMobile?: Router) {
+export function createApp(checks: DependencyChecks, logger: Logger, origin: string, localAdmin?: Router, network?: NetworkControl, limitsReader?: SecurityLimitsReader, providerControl?: ProviderControl, localMobile?: Router, trustProxy: boolean | number = false) {
   const app = express();
   app.locals.dependencyChecks = checks;
   const telemetry = new SecurityTelemetry();
@@ -39,7 +39,7 @@ export function createApp(checks: DependencyChecks, logger: Logger, origin: stri
   app.locals.networkControl = network;
   app.locals.providerControl = providerControl;
   app.disable('x-powered-by');
-  app.set('trust proxy', false);
+  app.set('trust proxy', trustProxy);
   app.use((req, res, next) => {
     const requestId = randomUUID();
     res.locals.requestId = requestId;
@@ -47,7 +47,8 @@ export function createApp(checks: DependencyChecks, logger: Logger, origin: stri
     res.setHeader('Cache-Control', 'no-store');
     const started = performance.now();
     res.on('finish', () => logger.info({
-      requestId, method: req.method, route: req.route?.path ? `${req.baseUrl}${req.route.path}` : 'unmatched',
+      requestId, method: req.method,
+      route: req.route?.path ? `${req.baseUrl}${req.route.path}` : (typeof res.locals.logRoute === 'string' && res.locals.logRoute.length > 0 ? res.locals.logRoute : 'unmatched'),
       status: res.statusCode, durationMs: Math.round(performance.now() - started),
     }, 'request'));
     next();
@@ -66,32 +67,52 @@ export function createApp(checks: DependencyChecks, logger: Logger, origin: stri
     res.once('finish', () => telemetry.observe(res.statusCode, res.locals.securitySignal));
     next();
   });
-  const rateLimitRedis = getRateLimitRedisClient();
+  if (network) app.use('/api/v1', network.guard);
   app.use('/api/v1', rateLimit({
     windowMs: 60_000,
     limit: 1200,
-    store: rateLimitRedis ? createRedisRateLimitStore(rateLimitRedis, 'ertad:rl:global:') : undefined,
+    keyGenerator: rateLimitKey,
+    store: createRedisRateLimitStore(undefined, 'ertad:rl:global:'),
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     handler: (_req, res) => res.status(429).json({ error: { code: 'RATE_LIMITED' }, requestId: res.locals.requestId }),
   }));
-  if (network) app.use('/api/v1', network.guard);
   app.use('/api/v1', loadSecurityLimits(limitsReader), createApiLimits());
-  if (localAdmin) app.use('/api/v1/admin', express.json({ limit: '16kb' }), localAdmin);
+  if (localAdmin) {
+    app.use('/api/v1/admin/auth/security/passkeys', express.json({ limit: '64kb' }));
+    app.use('/api/v1/admin/decisions', express.json({ limit: '64kb' }));
+    app.use('/api/v1/admin/work', express.json({ limit: '64kb' }));
+    app.use('/api/v1/admin', express.json({ limit: '16kb' }), localAdmin);
+  }
   if (localMobile) {
     app.use('/api/v1/mobile/m4/biometric/complete', express.json({ limit: '3mb' }));
     app.use('/api/v1/mobile/m4/biometric/reauth', express.json({ limit: '3mb' }));
+    app.use('/api/v1/mobile/m4/attestation/verify', express.json({ limit: '64kb' }));
+    app.use('/api/v1/mobile/decisions', express.json({ limit: '64kb' }));
+    app.use('/api/v1/mobile/work', express.json({ limit: '64kb' }));
     app.use('/api/v1/mobile', express.json({ limit: '16kb' }), localMobile);
   }
   app.use('/api/v1', (_req, res) => res.status(401).json({
     error: { code: 'AUTHENTICATION_REQUIRED' }, requestId: res.locals.requestId,
   }));
   app.use((_req, res) => res.status(404).json({ error: { code: 'NOT_FOUND' }, requestId: res.locals.requestId }));
+  const operational503Codes = new Set([
+    'BIOMETRIC_SERVICE_UNAVAILABLE',
+    'MATERIAL_PROCESSOR_BUSY',
+    'MATERIAL_PROCESSOR_UNAVAILABLE',
+    'GOOGLE_OIDC_NOT_CONFIGURED',
+  ]);
   const onError: ErrorRequestHandler = (error, _req, res, _next) => {
-    const status = Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500 ? error.statusCode : 500;
-    const messages: Record<number, string> = { 400: 'Invalid request', 401: 'Invalid credentials', 403: 'Access denied', 428: 'Re-authentication required', 429: 'Too many requests' };
+    const isOperational503 =
+      error?.statusCode === 503 && typeof error?.code === 'string' && operational503Codes.has(error.code);
+    const status = isOperational503
+      ? 503
+      : Number.isInteger(error?.statusCode) && error.statusCode >= 400 && error.statusCode < 500
+        ? error.statusCode
+        : 500;
+    const messages: Record<number, string> = { 400: 'Invalid request', 401: 'Invalid credentials', 403: 'Access denied', 428: 'Re-authentication required', 429: 'Too many requests', 503: 'Service temporarily unavailable' };
     res.status(status).json({ error: {
-      code: status === 500 ? 'INTERNAL_ERROR' : error.code ?? (status === 401 ? 'AUTHENTICATION_REQUIRED' : 'REQUEST_REJECTED'),
+      code: isOperational503 ? error.code : status === 500 ? 'INTERNAL_ERROR' : error.code ?? (status === 401 ? 'AUTHENTICATION_REQUIRED' : 'REQUEST_REJECTED'),
       message: status === 500 ? 'Service unavailable' : messages[status] ?? 'Request rejected',
     }, requestId: res.locals.requestId });
   };

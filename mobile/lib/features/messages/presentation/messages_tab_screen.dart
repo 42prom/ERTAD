@@ -157,6 +157,39 @@ class _MessagesTabScreenState extends ConsumerState<MessagesTabScreen> {
         ),
         const SizedBox(height: 14),
         if (_selectedCategory == 0) ...[
+          if (systemUnread > 0 && session.liveInboxItems.isNotEmpty) ...[
+            ErtadCompactActionPill(
+              onPressed: () async {
+                try {
+                  await ref
+                      .read(shellSessionProvider.notifier)
+                      .markAllInboxRead();
+                  if (context.mounted) {
+                    ref
+                        .read(ertadFeedbackProvider.notifier)
+                        .showSuccess(
+                          shellTr(
+                            context,
+                            'inbox_marked_all_read',
+                            fallback: 'Marked as read',
+                          ),
+                        );
+                  }
+                } catch (err) {
+                  if (context.mounted) {
+                    ref.read(ertadFeedbackProvider.notifier).showError(err);
+                  }
+                }
+              },
+              icon: Icons.done_all_rounded,
+              label: shellTr(
+                context,
+                'inbox_mark_all_read',
+                fallback: 'Mark all read',
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (session.liveInboxItems.isEmpty)
             ErtadEmptyState(
               icon: Icons.notifications_paused_outlined,
@@ -258,52 +291,34 @@ class _MessagesTabScreenState extends ConsumerState<MessagesTabScreen> {
             const SizedBox(height: 12),
           ],
           if (_selectedCategory == 1 &&
-              (session.canCreateChannel || session.isGroupManager) &&
+              session.canCreateChannel &&
+              (!session.isLiveConnected ||
+                  session.m4AssuranceLevel == 'biometric_verified') &&
               session.isLiveConnected &&
               !session.activeOrgId.startsWith('org-')) ...[
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.tonalIcon(
-                onPressed: _createChannel,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                icon: const Icon(Icons.add_comment_rounded),
-                label: Text(
-                  shellTr(
-                    context,
-                    'mgr_create_channel_btn',
-                    fallback: 'New channel',
-                  ),
-                ),
+            ErtadCompactActionPill(
+              onPressed: _createChannel,
+              icon: Icons.add_comment_rounded,
+              label: shellTr(
+                context,
+                'mgr_create_channel_btn',
+                fallback: 'New channel',
               ),
             ),
             const SizedBox(height: 12),
           ],
           if (_selectedCategory == 2 &&
+              (!session.isLiveConnected ||
+                  session.m4AssuranceLevel == 'biometric_verified') &&
               session.isLiveConnected &&
               !session.activeOrgId.startsWith('org-')) ...[
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.tonalIcon(
-                onPressed: _startNewPrivateChat,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
-                ),
-                icon: const Icon(Icons.edit_square),
-                label: Text(
-                  shellTr(
-                    context,
-                    'msg_new_private',
-                    fallback: 'New private chat',
-                  ),
-                ),
+            ErtadCompactActionPill(
+              onPressed: _startNewPrivateChat,
+              icon: Icons.edit_square,
+              label: shellTr(
+                context,
+                'msg_new_private',
+                fallback: 'New private chat',
               ),
             ),
             const SizedBox(height: 12),
@@ -409,7 +424,7 @@ class _MessagesTabScreenState extends ConsumerState<MessagesTabScreen> {
                                 'nav_messages',
                                 fallback: 'Messages',
                               ),
-                          maxLines: 1,
+                          maxLines: 2,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.titleMedium
                               ?.copyWith(

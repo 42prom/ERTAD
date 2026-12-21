@@ -6,7 +6,8 @@ import {
   type FormEvent,
 } from "react";
 import { emailChangeApi } from "../api/emailChange";
-import { authApi } from "../api/client";
+import { StepUpTotpField } from "./StepUpTotpField";
+import { stepUpWithOptionalTotp } from "./stepUp";
 import { useAsyncResource } from "./useAsyncResource";
 import { useConsolePreferences } from "./useConsolePreferences";
 import Card from "./ui/Card";
@@ -24,6 +25,7 @@ export default function OwnEmailChange() {
     resource = useAsyncResource(JSON.stringify([revision, language]), load);
   const [newEmail, setNewEmail] = useState(""),
     [password, setPassword] = useState(""),
+    [totpCode, setTotpCode] = useState(""),
     [confirmed, setConfirmed] = useState(false),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(""),
@@ -67,6 +69,7 @@ export default function OwnEmailChange() {
     setNotice("");
     setError("");
     setPassword("");
+    setTotpCode("");
     setConfirmed(false);
     setNewEmail("");
     setAction(
@@ -79,6 +82,7 @@ export default function OwnEmailChange() {
     if (lock.current) return;
     setAction(null);
     setPassword("");
+    setTotpCode("");
     setNewEmail("");
     setConfirmed(false);
     actionButton.current?.focus();
@@ -92,8 +96,9 @@ export default function OwnEmailChange() {
     setError("");
     let started = false;
     try {
-      await authApi.stepUp(password);
+      await stepUpWithOptionalTotp(password, totpCode);
       setPassword("");
+      setTotpCode("");
       started = true;
       if (action.kind === "request") {
         await emailChangeApi.request(
@@ -129,6 +134,7 @@ export default function OwnEmailChange() {
       );
     } finally {
       setPassword("");
+      setTotpCode("");
       setNewEmail("");
       setConfirmed(false);
       setAction(null);
@@ -303,6 +309,12 @@ export default function OwnEmailChange() {
             value={password}
             disabled={busy}
             onChange={(e) => setPassword(e.target.value)}
+          />
+          <StepUpTotpField
+            id="own-email-change-totp"
+            value={totpCode}
+            onChange={setTotpCode}
+            disabled={busy}
           />
           <div className="flex flex-wrap gap-3">
             <Button

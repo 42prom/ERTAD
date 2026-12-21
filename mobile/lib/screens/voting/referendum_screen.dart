@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/shell/shell_l10n.dart';
@@ -22,13 +21,7 @@ class ReferendumScreen extends StatefulWidget {
 class _ReferendumScreenState extends State<ReferendumScreen> {
   String? _selectedOptionId;
 
-  bool get _isClosed {
-    final raw = widget.poll.endAt;
-    if (raw == null || raw.isEmpty) return false;
-    final parsed = DateTime.tryParse(raw);
-    if (parsed == null) return false;
-    return !parsed.isAfter(DateTime.now().toUtc());
-  }
+  bool get _isClosed => widget.poll.isClosed;
 
   bool get _isReadOnly => widget.poll.hasVoted || _isClosed;
 
@@ -109,7 +102,7 @@ class _ReferendumScreenState extends State<ReferendumScreen> {
                   ErtadStatusPill(
                     icon: Icons.schedule_rounded,
                     label:
-                        '${loc.translate('poll_ends')} ${DateFormat.yMMMd().add_Hm().format(DateTime.parse(widget.poll.endAt!).toLocal())}',
+                        '${loc.translate('poll_ends')} ${formatShellDateTime(context, DateTime.parse(widget.poll.endAt!).toLocal())}',
                   ),
                 if (widget.poll.referendumThreshold != null)
                   ErtadStatusPill(

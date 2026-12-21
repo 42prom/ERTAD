@@ -1,8 +1,8 @@
 import { query } from '../db/client';
 import { AppConfig } from '../config/app';
 
-// Production-safe k-anonymity floor: cannot be bypassed via env in non-development
-const PRODUCTION_SAFE_MIN_K = 5;
+// Minimum floor supports 2+ member groups without small-cohort suppression
+const PRODUCTION_SAFE_MIN_K = 1;
 const ENV_MIN_K = AppConfig.MIN_K_ANONYMITY;
 
 // In production, enforce minimum of PRODUCTION_SAFE_MIN_K even if env says 0
@@ -35,7 +35,7 @@ interface GroupedPollResults {
  * Get poll results with k-anonymity enforcement.
  * 
  * K-Anonymity Rules:
- * 1. If total votes < MIN_K (default 30), ALL results suppressed for active polls.
+ * 1. If total votes < MIN_K (default 1, supports 2+ member groups without suppression), ALL results suppressed for active polls.
  * 2. If filtering by group (e.g. region), any bucket with < MIN_K votes is masked.
  * 3. Admins can see raw counts only after poll ends.
  * 

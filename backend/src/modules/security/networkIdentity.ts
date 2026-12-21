@@ -21,6 +21,23 @@ export function isLoopback(value: string | undefined) {
     return false;
   }
 }
+export function isPrivateNetwork(value: string | undefined): boolean {
+  try {
+    const ip = canonicalIP(value ?? '');
+    if (ip === '::1' || ip.startsWith('127.')) return true;
+    if (isIP(ip) === 4) {
+      const parts = ip.split('.').map(Number);
+      if (parts[0] === 10) return true;
+      if (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) return true;
+      if (parts[0] === 192 && parts[1] === 168) return true;
+      return false;
+    }
+    const lower = ip.toLowerCase();
+    return lower.startsWith('fc') || lower.startsWith('fd') || lower.startsWith('fe80:');
+  } catch {
+    return false;
+  }
+}
 export function equalSecret(value: unknown, expected: string) {
   if (typeof value !== 'string' || !expected || value.length !== expected.length) return false;
   const supplied = Buffer.from(value),

@@ -4,9 +4,9 @@ import { getDatabaseUrl } from '../config/secrets';
 const pool = new Pool({
   connectionString: getDatabaseUrl(),
   options: '-c search_path=ertad,public -c jit=off',
-  max: 20,
+  max: Math.max(10, Math.min(100, Number(process.env.ERTAD_DB_POOL_MAX ?? 40) || 40)),
   idleTimeoutMillis: 30000,
-  connectionTimeoutMillis: 2000,
+  connectionTimeoutMillis: 5000,
   statement_timeout: 10000, // 10 seconds max query time
 });
 
@@ -65,11 +65,24 @@ export async function getClient(): Promise<PoolClient> {
   return client;
 }
 
+const CONNECTION_ERROR_CODES = new Set(['57P01', '57P02', '57P03', '08006', '08003', '08000']);
+
+function isConnectionError(error: unknown): boolean {
+  if (!error || typeof error !== 'object') return false;
+  const e = error as { code?: unknown; message?: unknown };
+  if (typeof e.code === 'string' && CONNECTION_ERROR_CODES.has(e.code)) return true;
+  if (typeof e.message === 'string' && /Connection terminated|ECONNRESET/i.test(e.message)) {
+    return true;
+  }
+  return false;
+}
+
 /**
  * Execute a transaction
  */
 export async function transaction<T>(callback: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await getClient();
+  let releaseError: Error | undefined;
 
   try {
     await client.query('BEGIN');
@@ -77,7 +90,14 @@ export async function transaction<T>(callback: (client: PoolClient) => Promise<T
     await client.query('COMMIT');
     return result;
   } catch (error) {
-    await client.query('ROLLBACK');
+    if (isConnectionError(error)) {
+      releaseError = error instanceof Error ? error : new Error('Database connection lost');
+    }
+    try {
+      await client.query('ROLLBACK');
+    } catch (rollbackErr) {
+      releaseError = rollbackErr instanceof Error ? rollbackErr : new Error('Rollback failed');
+    }
     const operational = Boolean(
       error && typeof error === 'object' && (error as Record<string, unknown>).isOperational
     );
@@ -86,7 +106,7 @@ export async function transaction<T>(callback: (client: PoolClient) => Promise<T
     }
     throw error;
   } finally {
-    client.release();
+    client.release(releaseError);
   }
 }
 
@@ -102,7 +122,8 @@ export async function retryDeadlockedTransaction<T>(
       return await transaction(callback);
     } catch (error) {
       if ((error as { code?: string })?.code !== '40P01' || attempt >= 2) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 20 * (attempt + 1)));
+      const delay = 15 * (attempt + 1) + Math.floor(Math.random() * 15);
+      await new Promise((resolve) => setTimeout(resolve, delay));
     }
   }
 }

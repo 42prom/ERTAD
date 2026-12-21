@@ -46,6 +46,8 @@ SHIP_READY_VERDICT.md
 SECURITY_THREATS.md
 STORE_COMPLIANCE.md
 POSITIONING_CHARTER.md
+desig-sample.md
+pre-produqtions-checklist.md
 directives/
 flutter-scaffold-skill/
 prompts/
@@ -53,6 +55,7 @@ prompts/
 .codex/
 .serena/
 .claude/
+.vscode/
 .work/
 
 # TypeScript incremental compiler state

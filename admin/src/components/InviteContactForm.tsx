@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState, type FormEvent } from "react";
 import { invitationsApi } from "../api/invitations";
-import { authApi } from "../api/client";
+import { StepUpTotpField } from "./StepUpTotpField";
+import { stepUpWithOptionalTotp } from "./stepUp";
 import { useAsyncResource } from "./useAsyncResource";
 import { useConsolePreferences } from "./useConsolePreferences";
 import Card from "./ui/Card";
@@ -33,6 +34,7 @@ export default function InviteContactForm({
   const [selected, setSelected] = useState(""),
     [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
+    [totpCode, setTotpCode] = useState(""),
     [confirmed, setConfirmed] = useState(false),
     [busy, setBusy] = useState(false),
     [message, setMessage] = useState("");
@@ -47,7 +49,7 @@ export default function InviteContactForm({
     setBusy(true);
     setMessage("");
     try {
-      await authApi.stepUp(password);
+      await stepUpWithOptionalTotp(password, totpCode);
       await invitationsApi.createContact({
         organizationId,
         unitId: candidate.unitId,
@@ -73,6 +75,7 @@ export default function InviteContactForm({
       setRevision((v) => v + 1);
     } finally {
       setPassword("");
+      setTotpCode("");
       setEmail("");
       setConfirmed(false);
       setBusy(false);
@@ -180,6 +183,12 @@ export default function InviteContactForm({
             value={password}
             disabled={busy}
             onChange={(e) => setPassword(e.target.value)}
+          />
+          <StepUpTotpField
+            id="invite-contact-totp"
+            value={totpCode}
+            onChange={setTotpCode}
+            disabled={busy}
           />
           <Button
             type="submit"

@@ -2,7 +2,7 @@ import { createHmac } from 'node:crypto';
 import { ipKeyGenerator } from 'express-rate-limit';
 import type { RequestHandler } from 'express';
 import { z } from 'zod';
-import { addressKey, canonicalIP, equalSecret, isLoopback } from './networkIdentity';
+import { addressKey, canonicalIP, equalSecret, isLoopback, isPrivateNetwork } from './networkIdentity';
 
 export const targetSchema = z
   .object({ key: z.string().regex(/^[a-f0-9]{64}$/), until: z.string().datetime() })
@@ -61,7 +61,8 @@ export function createNetworkControl(
       next();
       return;
     }
-    if (!peerLocal || !equalSecret(req.headers['x-ertad-proxy-token'], proxySecret)) {
+    const peerTrustedHop = peerLocal || isPrivateNetwork(req.socket.remoteAddress);
+    if (!peerTrustedHop || !equalSecret(req.headers['x-ertad-proxy-token'], proxySecret)) {
       res.status(403).json({ error: { code: 'NETWORK_SOURCE_UNTRUSTED' } });
       return;
     }

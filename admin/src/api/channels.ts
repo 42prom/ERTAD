@@ -26,8 +26,11 @@ export interface ChannelReactionSummary {
 }
 export interface ChannelAttachmentMeta {
   id: string;
-  mediaType: "image/png" | "application/pdf";
+  mediaType: string;
   bytes: number;
+  width?: number | null;
+  height?: number | null;
+  durationMs?: number | null;
 }
 export interface ChannelParticipant {
   id: string;

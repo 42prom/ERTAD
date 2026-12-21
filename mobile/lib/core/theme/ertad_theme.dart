@@ -343,6 +343,28 @@ class ErtadTheme {
           side: BorderSide(color: palette.hairline, width: 1),
         ),
       ),
+      popupMenuTheme: PopupMenuThemeData(
+        color: palette.surface,
+        surfaceTintColor: Colors.transparent,
+        elevation: 6,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: palette.hairline),
+        ),
+        textStyle: textTheme.bodyMedium?.copyWith(color: palette.text),
+      ),
+      dropdownMenuTheme: DropdownMenuThemeData(
+        menuStyle: MenuStyle(
+          backgroundColor: WidgetStatePropertyAll(palette.surface),
+          surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(16),
+              side: BorderSide(color: palette.hairline),
+            ),
+          ),
+        ),
+      ),
       snackBarTheme: SnackBarThemeData(
         backgroundColor: palette.elevated,
         contentTextStyle: TextStyle(color: palette.text),

@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { API_BASE_URL, dispatchAuthExpired } from "./client";
 
 export type RealtimeTopic =
   | "workspace"
@@ -9,7 +10,8 @@ export type RealtimeTopic =
   | "decision"
   | "review"
   | "unit"
-  | "collective";
+  | "collective"
+  | "feed";
 
 export interface RealtimeSignal {
   topic: RealtimeTopic;
@@ -37,6 +39,7 @@ export function useRealtimeStream(
     let reconnectTimer: number | null = null;
     let debounceTimer: number | null = null;
     let reconnectDelay = 1500;
+    let hadConnected = false;
     const queuedTopics = new Map<string, RealtimeSignal>();
 
     const flush = () => {
@@ -54,7 +57,8 @@ export function useRealtimeStream(
     const connect = () => {
       if (!live) return;
       try {
-        source = new EventSource("/api/v1/admin/stream", {
+        const streamUrl = `${API_BASE_URL.replace(/\/$/, "")}/admin/stream`;
+        source = new EventSource(streamUrl, {
           withCredentials: true,
         });
       } catch {
@@ -63,6 +67,17 @@ export function useRealtimeStream(
 
       source.addEventListener("ready", () => {
         reconnectDelay = 1500;
+        if (hadConnected) {
+          const signal: RealtimeSignal = {
+            topic: "workspace",
+            at: new Date().toISOString(),
+          };
+          callbackRef.current(signal);
+          window.dispatchEvent(
+            new CustomEvent<RealtimeSignal>(REALTIME_EVENT, { detail: signal }),
+          );
+        }
+        hadConnected = true;
       });
 
       source.addEventListener("invalidate", (event) => {
@@ -86,6 +101,7 @@ export function useRealtimeStream(
         live = false;
         source?.close();
         source = null;
+        dispatchAuthExpired();
       });
 
       source.onerror = () => {

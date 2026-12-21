@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { transaction } from '../../db/client';
+import { retryDeadlockedTransaction } from '../../db/client';
 import { SecurityService } from '../../services/security';
 import { requireAdmin } from '../../middleware/auth';
 import { requireAdminCsrf } from '../../middleware/adminAuthorization';
@@ -101,11 +101,14 @@ export async function decisionCommand(
     'vote',
   ].includes(operation);
   try {
-    const out = await transaction(async (client) => {
+    const out = await retryDeadlockedTransaction(async (client) => {
       await client.query('SET TRANSACTION ISOLATION LEVEL READ COMMITTED');
       const response = (
         await client.query('SELECT ertad.decision_command($1,$2,$3,$4,$5) AS result', params)
       ).rows[0].result;
+      if (!mutation && operation !== 'report') {
+        return response.data;
+      }
       await SecurityService.logAuditEventInTransaction(client, 'DECISION_COMMAND', response.audit);
       if (mutation) {
         await client.query('SELECT ertad.decision_finish($1,$2,$3,$4,$5,$6)', [

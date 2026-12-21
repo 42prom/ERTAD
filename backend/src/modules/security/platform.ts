@@ -15,6 +15,7 @@ import { ReviewError } from '../governance/reviews';
 import type { DependencyChecks } from '../../app';
 import { diagnosticTargets, diagnoseIntegration, integrationInventory } from './integrations';
 import { rateLimit } from 'express-rate-limit';
+import { createRedisRateLimitStore } from './redisRateLimitStore';
 import { adminSessionPolicy } from '../../services/adminSession';
 import { SecurityTelemetry, securitySignals } from './telemetry';
 import { networkSettingsSchema, type NetworkControl } from './networkControl';
@@ -213,7 +214,17 @@ export function createPlatformRouter() {
     router.post('/mail-policy/'+path, requireAdminCsrf, async(req,res,next)=>{
       try { res.set('Cache-Control','no-store').json(await platformCommand(req.adminSession!,operation,req.body)); } catch(error) { next(error); }
     });
-  router.post('/mail-policy/check', requireAdminCsrf, rateLimit({ windowMs: 60_000, limit: 3, standardHeaders: 'draft-7', legacyHeaders: false }), async(req,res,next)=>{
+  router.post(
+    '/mail-policy/check',
+    requireAdminCsrf,
+    rateLimit({
+      windowMs: 60_000,
+      limit: 3,
+      store: createRedisRateLimitStore(undefined, 'ertad:rl:mail_check:'),
+      standardHeaders: 'draft-7',
+      legacyHeaders: false,
+    }),
+    async (req, res, next) => {
     try {
       const input=z.object({ expectedVersion:z.number().int().min(0).max(2147483646) }).strict().parse(req.body);
       await platformCommand(req.adminSession!,'mailCheck',{...input,status:'requested'});
@@ -454,6 +465,7 @@ export function createPlatformRouter() {
     rateLimit({
       windowMs: 60000,
       limit: 12,
+      store: createRedisRateLimitStore(undefined, 'ertad:rl:integration_check:'),
       standardHeaders: 'draft-8',
       legacyHeaders: false,
       handler: (_req, res) => res.status(429).json({ error: { code: 'RATE_LIMITED' } }),

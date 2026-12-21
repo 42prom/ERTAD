@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../../config/app_config.dart';
 import '../../core/feedback/ertad_feedback.dart';
 import '../../core/shell/shell_l10n.dart';
 import '../../core/state/shell_providers.dart';
@@ -99,7 +100,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
   }
 
   Future<void> _quickLogin(DevPersona persona) async {
-    if (_busy || kReleaseMode) return;
+    if (_busy || kReleaseMode || !AppConfig.devWorkspace) return;
     HapticFeedback.selectionClick();
     setState(() => _busy = true);
     try {
@@ -198,7 +199,7 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                             ),
                           ),
                         ),
-                        if (!kReleaseMode) ...[
+                        if (!kReleaseMode && AppConfig.devWorkspace) ...[
                           const SizedBox(height: 18),
                           Row(
                             children: [
@@ -221,60 +222,67 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                             ],
                           ),
                           const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: _busy
-                                      ? null
-                                      : () => _quickLogin(DevPersona.member),
-                                  style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size(0, 46),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
+                          IntrinsicHeight(
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _quickLogin(DevPersona.member),
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(0, 52),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
                                     ),
-                                  ),
-                                  icon: const Icon(
-                                    Icons.person_outline_rounded,
-                                    size: 18,
-                                  ),
-                                  label: Text(
-                                    shellTr(
-                                      context,
-                                      'dev_persona_member',
-                                      fallback: 'Member',
+                                    icon: const Icon(
+                                      Icons.person_outline_rounded,
+                                      size: 18,
                                     ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: _busy
-                                      ? null
-                                      : () => _quickLogin(
-                                          DevPersona.groupManager,
-                                        ),
-                                  style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size(0, 46),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                  ),
-                                  icon: const Icon(
-                                    Icons.shield_outlined,
-                                    size: 18,
-                                  ),
-                                  label: Text(
-                                    shellTr(
-                                      context,
-                                      'dev_persona_manager',
-                                      fallback: 'Manager',
+                                    label: Text(
+                                      shellTr(
+                                        context,
+                                        'dev_persona_member',
+                                        fallback: 'Member',
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
                                     ),
                                   ),
                                 ),
-                              ),
-                            ],
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: OutlinedButton.icon(
+                                    onPressed: _busy
+                                        ? null
+                                        : () => _quickLogin(
+                                            DevPersona.groupManager,
+                                          ),
+                                    style: OutlinedButton.styleFrom(
+                                      minimumSize: const Size(0, 52),
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                    ),
+                                    icon: const Icon(
+                                      Icons.shield_outlined,
+                                      size: 18,
+                                    ),
+                                    label: Text(
+                                      shellTr(
+                                        context,
+                                        'dev_persona_manager',
+                                        fallback: 'Manager',
+                                      ),
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ],

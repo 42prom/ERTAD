@@ -6,6 +6,7 @@ import 'package:share_plus/share_plus.dart';
 import '../../models/verification_models.dart';
 import '../../screens/enrollment/intro_screen.dart';
 import '../../screens/enrollment/liveness_screen.dart';
+import '../../services/localization_service.dart';
 import '../../services/storage_service.dart';
 import '../../widgets/region_selection_sheet.dart';
 import '../../widgets/territory_admission_sheet.dart';
@@ -37,6 +38,8 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
   String? _localFullName;
   String? _localBirthDate;
   String? _localRegionCode;
+  String? _localPhone;
+  String? _loadedMemberNs;
   String? _installationId;
 
   @override
@@ -45,14 +48,16 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
     _loadLocalIdentity();
   }
 
-  Future<void> _loadLocalIdentity() async {
+  Future<void> _loadLocalIdentity({String? memberNs}) async {
     try {
       final storage = StorageService();
+      final ns = memberNs ?? ref.read(shellSessionProvider).memberNamespace;
       final installId = await storage.getOrCreateInstallationId();
       final first = (await storage.getFirstName() ?? '').trim();
       final last = (await storage.getLastName() ?? '').trim();
       final dob = await storage.getBirthDate();
-      final regions = await storage.getRegionCodes();
+      final regionCode = await storage.getMemberRegionCode(ns);
+      final phone = await storage.getMemberPhone(ns);
       if (!mounted) return;
       final fullName = [first, last].where((s) => s.isNotEmpty).join(' ');
       String? dobFormatted;
@@ -61,52 +66,86 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
         final mm = dob.month.toString().padLeft(2, '0');
         dobFormatted = '$dd.$mm.${dob.year}';
       }
-      final regionCode = regions.isNotEmpty ? regions.first : null;
-      if (installId.isNotEmpty ||
-          fullName.isNotEmpty ||
-          dobFormatted != null ||
-          regionCode != null) {
-        setState(() {
-          _installationId = installId;
-          _localFullName = fullName.isNotEmpty ? fullName : null;
-          _localBirthDate = dobFormatted;
-          _localRegionCode = regionCode;
-        });
-      }
+      setState(() {
+        _loadedMemberNs = ns;
+        _installationId = installId;
+        _localFullName = fullName.isNotEmpty ? fullName : null;
+        _localBirthDate = dobFormatted;
+        _localRegionCode = (regionCode != null && regionCode.isNotEmpty)
+            ? regionCode
+            : null;
+        _localPhone = (phone != null && phone.isNotEmpty) ? phone : null;
+      });
     } catch (_) {
       // Local on-device identity enrichment is best-effort only.
     }
   }
 
-  Future<void> _pickRegion() async {
-    HapticFeedback.selectionClick();
-    final session = ref.read(shellSessionProvider);
-    if (session.isLiveConnected) {
-      await showTerritoryAdmissionSheet(context);
-      return;
+  static bool _matchesPhoneHint(String fullPhone, String hint) {
+    if (hint.trim().isEmpty) return true;
+    final fullDigits = fullPhone.replaceAll(RegExp(r'[^0-9]'), '');
+    final hintDigits = hint.replaceAll(RegExp(r'[^0-9]'), '');
+    if (fullDigits.isEmpty) return false;
+    if (hintDigits.length < 2) return true;
+    return fullDigits.endsWith(hintDigits.substring(hintDigits.length - 2));
+  }
+
+  static String _formatPhoneDisplay(String raw) {
+    final digits = raw.replaceAll(RegExp(r'[^0-9]'), '');
+    if (raw.trim().startsWith('+995') && digits.length == 12) {
+      final local = digits.substring(3);
+      return '+995 ${local.substring(0, 3)} ${local.substring(3, 5)} ${local.substring(5, 7)} ${local.substring(7, 9)}';
     }
+    return raw.trim();
+  }
+
+  Future<void> _pickRegion(String? currentRegionCode) async {
+    HapticFeedback.selectionClick();
     final selected = await showModalBottomSheet<Region>(
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => RegionSelectionSheet(selectedCode: _localRegionCode),
+      builder: (_) => RegionSelectionSheet(selectedCode: currentRegionCode),
     );
-    if (selected != null) {
-      await StorageService().saveRegionCodes([selected.code]);
+    if (selected == null || !mounted) return;
+    try {
+      await ref
+          .read(shellSessionProvider.notifier)
+          .updateMemberRegion(regionCode: selected.code);
       if (!mounted) return;
       HapticFeedback.lightImpact();
       setState(() => _localRegionCode = selected.code);
+      ref
+          .read(ertadFeedbackProvider.notifier)
+          .showSuccess(
+            shellTr(
+              context,
+              'profile_region_saved',
+              fallback: 'Region saved',
+            ),
+          );
+    } catch (err) {
+      if (!mounted) return;
+      ref.read(ertadFeedbackProvider.notifier).showError(err);
     }
   }
 
-  Future<void> _editPhoneDialog({required bool hasPhone}) async {
+  Future<void> _editPhoneDialog({
+    required bool hasPhone,
+    String? initialPhone,
+    required String phoneHint,
+  }) async {
     final action = await showModalBottomSheet<String>(
       context: context,
       useRootNavigator: true,
       isScrollControlled: true,
       useSafeArea: true,
-      builder: (_) => _CountryPhoneSheet(hasPhone: hasPhone),
+      builder: (_) => _CountryPhoneSheet(
+        hasPhone: hasPhone,
+        initialPhone: initialPhone,
+        phoneHint: phoneHint,
+      ),
     );
     if (!mounted || action == null) return;
     try {
@@ -116,6 +155,7 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
             .updateMemberPhone(clear: true);
         if (!mounted) return;
         HapticFeedback.lightImpact();
+        setState(() => _localPhone = null);
         ref
             .read(ertadFeedbackProvider.notifier)
             .showSuccess(
@@ -131,6 +171,7 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
             .updateMemberPhone(phone: action);
         if (!mounted) return;
         HapticFeedback.lightImpact();
+        setState(() => _localPhone = action);
         ref
             .read(ertadFeedbackProvider.notifier)
             .showSuccess(
@@ -280,6 +321,26 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
           );
 
     final prof = session.memberProfile;
+    if (_loadedMemberNs != null &&
+        _loadedMemberNs != session.memberNamespace) {
+      final ns = session.memberNamespace;
+      Future<void>.microtask(() => _loadLocalIdentity(memberNs: ns));
+    }
+    final isKa =
+        maybeLocalizationOf(context)?.currentLanguage != AppLanguage.english;
+    final serverRegionCode = prof?['regionCode']?.toString().trim() ?? '';
+    final effectiveRegionCode = serverRegionCode.isNotEmpty
+        ? serverRegionCode
+        : _localRegionCode;
+    final regionParts = <String>[
+      if (effectiveRegionCode != null && effectiveRegionCode.isNotEmpty)
+        resolveGeorgianRegionLabel(effectiveRegionCode, georgian: isKa),
+      if (session.activeContextLabel.trim().isNotEmpty)
+        session.activeContextLabel.trim(),
+    ];
+    final regionGroupDisplay = regionParts.isNotEmpty
+        ? regionParts.join(' · ')
+        : shellTr(context, 'profile_val_not_set', fallback: 'Not set');
     final citizenship = prof?['citizenshipCountry']?.toString().trim() ?? '';
     final nfcOk = prof?['sodCscaVerified'] == true || session.m4SodCscaVerified;
     final googleLinked = prof?['googleLinked'] == true;
@@ -290,6 +351,15 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
             .toList(growable: false);
     final hasPhone = prof?['hasPhone'] == true;
     final phoneHint = prof?['phoneHint']?.toString() ?? '';
+    final editablePhone =
+        hasPhone &&
+            _localPhone != null &&
+            _matchesPhoneHint(_localPhone!, phoneHint)
+        ? _localPhone
+        : null;
+    final displayedPhone = editablePhone != null
+        ? _formatPhoneDisplay(editablePhone)
+        : phoneHint;
     final permanentVerification = prof?['permanentVerification'] == true;
     final needsSelfieReauth = isVerified && session.m4NeedsSelfieReauth;
 
@@ -590,7 +660,7 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                       ],
                       InkWell(
                         borderRadius: BorderRadius.circular(10),
-                        onTap: _pickRegion,
+                        onTap: () => _pickRegion(effectiveRegionCode),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 2),
                           child: Row(
@@ -603,9 +673,7 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                                     'profile_region_group',
                                     fallback: 'Region / Group',
                                   ),
-                                  value: _localRegionCode != null
-                                      ? '${resolveGeorgianRegionLabel(_localRegionCode!)} · ${session.activeContextLabel}'
-                                      : session.activeContextLabel,
+                                  value: regionGroupDisplay,
                                 ),
                               ),
                               const SizedBox(width: 4),
@@ -658,14 +726,14 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                         minTileHeight: 60,
                         leading: Icon(Icons.phone_outlined, color: p.primary),
                         title: Text(
-                          hasPhone && phoneHint.isNotEmpty
-                              ? phoneHint
+                          hasPhone && displayedPhone.isNotEmpty
+                              ? displayedPhone
                               : shellTr(
                                   context,
                                   'profile_phone_title',
                                   fallback: 'Phone Number',
                                 ),
-                          style: hasPhone && phoneHint.isNotEmpty
+                          style: hasPhone && displayedPhone.isNotEmpty
                               ? Theme.of(context).textTheme.titleSmall
                                     ?.copyWith(fontFamily: 'monospace')
                               : null,
@@ -691,7 +759,11 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                           ),
                           onPressed: () {
                             HapticFeedback.selectionClick();
-                            _editPhoneDialog(hasPhone: hasPhone);
+                            _editPhoneDialog(
+                              hasPhone: hasPhone,
+                              initialPhone: editablePhone,
+                              phoneHint: phoneHint,
+                            );
                           },
                           child: Text(
                             hasPhone
@@ -706,7 +778,11 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                         ),
                         onTap: () {
                           HapticFeedback.selectionClick();
-                          _editPhoneDialog(hasPhone: hasPhone);
+                          _editPhoneDialog(
+                            hasPhone: hasPhone,
+                            initialPhone: editablePhone,
+                            phoneHint: phoneHint,
+                          );
                         },
                       ),
                       if (personalCode.isNotEmpty || session.isLiveConnected) ...[
@@ -1176,7 +1252,10 @@ class _OrgContextSheetState extends ConsumerState<OrgContextSheet> {
                             const SizedBox(width: 10),
                             Expanded(
                               child: Text(
-                                '${org.name} · ${org.unitName}',
+                                [org.name, org.unitName]
+                                    .map((s) => s.trim())
+                                    .where((s) => s.isNotEmpty)
+                                    .join(' · '),
                                 style: Theme.of(context).textTheme.titleSmall,
                               ),
                             ),
@@ -1255,16 +1334,14 @@ class _ProfileInfoRow extends StatelessWidget {
       children: [
         Icon(icon, size: 18, color: p.primary),
         const SizedBox(width: 10),
-        Expanded(
-          child: Text(
-            label,
-            style: Theme.of(
-              context,
-            ).textTheme.bodySmall?.copyWith(color: p.muted),
-          ),
+        Text(
+          label,
+          style: Theme.of(
+            context,
+          ).textTheme.bodySmall?.copyWith(color: p.muted),
         ),
-        const SizedBox(width: 8),
-        Flexible(
+        const SizedBox(width: 12),
+        Expanded(
           child: Text(
             value,
             maxLines: 1,
@@ -1594,8 +1671,14 @@ class _StatBadge extends StatelessWidget {
 
 class _CountryPhoneSheet extends StatefulWidget {
   final bool hasPhone;
+  final String? initialPhone;
+  final String phoneHint;
 
-  const _CountryPhoneSheet({required this.hasPhone});
+  const _CountryPhoneSheet({
+    required this.hasPhone,
+    this.initialPhone,
+    this.phoneHint = '',
+  });
 
   @override
   State<_CountryPhoneSheet> createState() => _CountryPhoneSheetState();
@@ -1626,8 +1709,38 @@ class _CountryPhoneSheetState extends State<_CountryPhoneSheet> {
   ];
 
   String _selectedCode = '+995';
+  String? _validationError;
   final TextEditingController _customCodeCtrl = TextEditingController();
   final TextEditingController _numberCtrl = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    final raw = (widget.initialPhone ?? '').trim();
+    if (raw.isEmpty) return;
+    final clean = raw.replaceAll(RegExp(r'[^0-9+]'), '');
+    final sortedCodes = _codes.toList()
+      ..sort((a, b) => b.code.length.compareTo(a.code.length));
+    String? matched;
+    for (final entry in sortedCodes) {
+      if (clean.startsWith(entry.code)) {
+        matched = entry.code;
+        break;
+      }
+    }
+    if (matched != null) {
+      _selectedCode = matched;
+      _numberCtrl.text = clean.substring(matched.length);
+    } else if (clean.startsWith('+') && clean.length > 5) {
+      _selectedCode = 'OTHER';
+      final digits = clean.substring(1);
+      final ccLen = digits.length >= 10 ? digits.length - 9 : 3;
+      _customCodeCtrl.text = digits.substring(0, ccLen);
+      _numberCtrl.text = digits.substring(ccLen);
+    } else {
+      _numberCtrl.text = clean.replaceAll('+', '');
+    }
+  }
 
   @override
   void dispose() {
@@ -1640,9 +1753,20 @@ class _CountryPhoneSheetState extends State<_CountryPhoneSheet> {
     final codeDigits = _selectedCode == 'OTHER'
         ? _customCodeCtrl.text.replaceAll(RegExp(r'[^0-9]'), '')
         : _selectedCode.replaceAll(RegExp(r'[^0-9]'), '');
-    final localDigits = _numberCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
+    var localDigits = _numberCtrl.text.replaceAll(RegExp(r'[^0-9]'), '');
+    if (codeDigits.isNotEmpty &&
+        localDigits.startsWith(codeDigits) &&
+        localDigits.length >= codeDigits.length + 7) {
+      localDigits = localDigits.substring(codeDigits.length);
+    }
     if (codeDigits.isEmpty || localDigits.length < 5) {
-      Navigator.of(context).pop('');
+      setState(() {
+        _validationError = shellTr(
+          context,
+          'profile_phone_min_digits',
+          fallback: 'Enter at least 5 digits',
+        );
+      });
       return;
     }
     Navigator.of(context).pop('+$codeDigits$localDigits');
@@ -1672,45 +1796,55 @@ class _CountryPhoneSheetState extends State<_CountryPhoneSheet> {
               ),
               closeTooltip: shellTr(context, 'close', fallback: 'Close'),
             ),
+            if (widget.initialPhone == null && widget.phoneHint.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                '${shellTr(context, 'current_label', fallback: 'Current')}: ${widget.phoneHint}',
+                style: Theme.of(
+                  context,
+                ).textTheme.bodySmall?.copyWith(color: p.muted),
+              ),
+            ],
             const SizedBox(height: 12),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Expanded(
                   flex: 4,
-                  child: DropdownButtonFormField<String>(
-                    initialValue: _selectedCode,
-                    isExpanded: true,
-                    decoration: InputDecoration(
-                      labelText: shellTr(
-                        context,
-                        'profile_phone_country_label',
-                        fallback: 'Country code',
-                      ),
+                  child: ErtadSelectField<String>(
+                    label: shellTr(
+                      context,
+                      'profile_phone_country_label',
+                      fallback: 'Country code',
                     ),
-                    items: [
+                    value: _selectedCode,
+                    sheetIcon: Icons.public_rounded,
+                    searchHint: shellTr(
+                      context,
+                      'search',
+                      fallback: 'Search',
+                    ),
+                    options: [
                       ..._codes.map(
-                        (c) => DropdownMenuItem<String>(
+                        (c) => ErtadSelectOption<String>(
                           value: c.code,
-                          child: Text(c.label, overflow: TextOverflow.ellipsis),
+                          label: c.label,
                         ),
                       ),
-                      DropdownMenuItem<String>(
+                      ErtadSelectOption<String>(
                         value: 'OTHER',
-                        child: Text(
-                          shellTr(
-                            context,
-                            'profile_phone_custom_code',
-                            fallback: 'Custom +',
-                          ),
-                          overflow: TextOverflow.ellipsis,
+                        label: shellTr(
+                          context,
+                          'profile_phone_custom_code',
+                          fallback: 'Custom +',
                         ),
+                        icon: Icons.edit_outlined,
                       ),
                     ],
-                    onChanged: (v) {
-                      if (v == null) return;
-                      setState(() => _selectedCode = v);
-                    },
+                    onChanged: (v) => setState(() {
+                      _selectedCode = v;
+                      _validationError = null;
+                    }),
                   ),
                 ),
                 if (_selectedCode == 'OTHER') ...[
@@ -1724,6 +1858,11 @@ class _CountryPhoneSheetState extends State<_CountryPhoneSheet> {
                         FilteringTextInputFormatter.digitsOnly,
                         LengthLimitingTextInputFormatter(5),
                       ],
+                      onChanged: (_) {
+                        if (_validationError != null) {
+                          setState(() => _validationError = null);
+                        }
+                      },
                       decoration: const InputDecoration(
                         prefixText: '+',
                         hintText: '995',
@@ -1741,6 +1880,11 @@ class _CountryPhoneSheetState extends State<_CountryPhoneSheet> {
                     inputFormatters: [
                       FilteringTextInputFormatter.allow(RegExp(r'[0-9\s\-()]')),
                     ],
+                    onChanged: (_) {
+                      if (_validationError != null) {
+                        setState(() => _validationError = null);
+                      }
+                    },
                     decoration: InputDecoration(
                       labelText: shellTr(
                         context,
@@ -1748,6 +1892,7 @@ class _CountryPhoneSheetState extends State<_CountryPhoneSheet> {
                         fallback: 'Number',
                       ),
                       hintText: '5XX XX XX XX',
+                      errorText: _validationError,
                     ),
                     onSubmitted: (_) => _submit(),
                   ),

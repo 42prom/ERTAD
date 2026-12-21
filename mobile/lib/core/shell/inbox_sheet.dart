@@ -188,14 +188,33 @@ class InboxEntryCard extends ConsumerWidget {
     final source = item['source']?.toString() ?? '';
     final id = item['id']?.toString() ?? '';
     final version = (item['version'] as num?)?.toInt() ?? 1;
-    final title = item['title']?.toString() ?? '';
+    final rawTitle = item['title']?.toString() ?? '';
+    final title = rawTitle == 'contribution_record'
+        ? shellTr(
+            context,
+            'contribution_record_title',
+            fallback: 'Contribution record',
+          )
+        : rawTitle;
     final unitName = item['unitName']?.toString() ?? '';
     final rawStatus = item['status']?.toString() ?? '';
-    final status = rawStatus == 'open'
-        ? shellTr(context, 'open_label', fallback: 'open')
-        : rawStatus == 'active'
-        ? shellTr(context, 'active_label', fallback: 'active')
-        : rawStatus;
+    final status = switch (rawStatus.toLowerCase()) {
+      'open' => shellTr(context, 'open_label', fallback: 'open'),
+      'active' => shellTr(context, 'active_label', fallback: 'active'),
+      'closed' => shellTr(context, 'closed_label', fallback: 'closed'),
+      'cancelled' => shellTr(context, 'cancelled_label', fallback: 'cancelled'),
+      'completed' => shellTr(context, 'completed_label', fallback: 'completed'),
+      'scheduled' => shellTr(context, 'scheduled_label', fallback: 'scheduled'),
+      'pending' => shellTr(context, 'pending_label', fallback: 'pending'),
+      'approved' => shellTr(context, 'approved_label', fallback: 'approved'),
+      'rejected' => shellTr(context, 'rejected_label', fallback: 'rejected'),
+      'expired' => shellTr(context, 'expired_label', fallback: 'expired'),
+      'offered' => shellTr(context, 'offered_label', fallback: 'offered'),
+      'award' => shellTr(context, 'award_label', fallback: 'award'),
+      'penalty' => shellTr(context, 'penalty_label', fallback: 'penalty'),
+      'reversal' => shellTr(context, 'reversal_label', fallback: 'reversal'),
+      _ => rawStatus,
+    };
     final unread = item['unread'] == true;
     final action = item['action']?.toString() ?? '';
     final meta = inboxSourceMeta(context, source);

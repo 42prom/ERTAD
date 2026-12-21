@@ -1,5 +1,6 @@
 import ParticipationReward from "../components/ParticipationReward";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useLocation } from "react-router-dom";
 import { Plus, ArrowLeft, ClipboardList, Copy, Download, Kanban, List, CalendarRange } from "lucide-react";
 import { downloadSafeCsv } from "../utils/safeCsv";
 import { REALTIME_EVENT, type RealtimeSignal } from "../api/realtime";
@@ -9,6 +10,7 @@ import Input from "../components/ui/Input";
 import Textarea from "../components/ui/Textarea";
 import Select from "../components/ui/Select";
 import WorkOversight, { WorkOverviewStats } from "../components/WorkOversight";
+import { TaskBoardView, TaskTimelineView } from "../components/TaskViews";
 import WorkNeeds from "../components/WorkNeeds";
 import WorkFunding from "../components/WorkFunding";
 import TaskConversation from "../components/TaskConversation";
@@ -19,6 +21,9 @@ import TaskDefinitionEditor, {
   TaskDefinitionChanges,
 } from "../components/TaskDefinitionEditor";
 import { useInboxTarget } from "../components/useInboxTarget";
+import TargetAudienceBanner from "../components/TargetAudienceBanner";
+import { TasksHubTabs } from "../components/ConsoleSectionTabs";
+import type { TargetAudiencePayload } from "../components/memberAudience";
 import type { WorkOverview } from "../api/work";
 import { useConsolePreferences } from "../components/useConsolePreferences";
 import { demoApi } from "../api/demo";
@@ -35,7 +40,16 @@ import {
 } from "../api/work";
 
 export default function Tasks() {
-  const [scopeUnit, setScopeUnit] = useState(""),
+  const location = useLocation();
+  const [targetAudience, setTargetAudience] =
+    useState<TargetAudiencePayload | null>(
+      () =>
+        (location.state as { targetAudience?: TargetAudiencePayload } | null)
+          ?.targetAudience ?? null,
+    );
+  const [scopeUnit, setScopeUnit] = useState(
+    () => targetAudience?.unitId ?? "",
+  ),
     [overview, setOverview] = useState<WorkOverview | null>(null);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -66,15 +80,15 @@ export default function Tasks() {
   const [editing, setEditing] = useState<"create" | "delegate" | "edit" | null>(
       null,
     ),
-    [draft, setDraft] = useState<WorkDefinition>({
-      unitId: "",
+    [draft, setDraft] = useState<WorkDefinition>(() => ({
+      unitId: targetAudience?.unitId ?? "",
       title: "",
       description: "",
       roleLabel: "",
       priority: "normal",
       capacity: 1,
       deadline: "",
-    });
+    }));
   const [action, setAction] = useState<{
       operation: WorkAction;
       memberId?: string;
@@ -342,7 +356,9 @@ export default function Tasks() {
     setEditing(mode);
     setError("");
     const source = mode === "delegate" ? detail : template;
-    setSelected("");
+    if (mode === "create") {
+      setSelected("");
+    }
     setDraft({
       unitId:
         mode === "delegate"
@@ -502,6 +518,7 @@ export default function Tasks() {
     ?.rewardOptions?.find((r) => r.id === draft.contributionRuleId);
   return (
     <div className="review-page task-page">
+      <TasksHubTabs />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-gray-900">
@@ -524,6 +541,11 @@ export default function Tasks() {
           </Button>
         )}
       </div>
+      <TargetAudienceBanner
+        audience={targetAudience}
+        language={ka ? "ka" : "en"}
+        onDismiss={() => setTargetAudience(null)}
+      />
       {error && (
         <div role="alert" className="text-red-600">
           {error}
@@ -1475,138 +1497,35 @@ export default function Tasks() {
                   </p>
                 </div>
               ) : displayMode === "board" ? (
-                <div className="task-board-grid" aria-label={t("კანბანის დაფა", "Task board")}>
-                  {[
-                    {
-                      key: "offered",
-                      heading: t("მისაღები", "Offered"),
-                      items: data.items.filter((w) => w.status === "offered"),
-                    },
-                    {
-                      key: "active",
-                      heading: t("აქტიური", "Active"),
-                      items: data.items.filter(
-                        (w) =>
-                          w.status === "open" &&
-                          !(w.pendingReview && w.pendingReview > 0) &&
-                          !(w.blockers && w.blockers > 0),
-                      ),
-                    },
-                    {
-                      key: "attention",
-                      heading: t("განხილვა / შეფერხება", "Review & Blocked"),
-                      items: data.items.filter(
-                        (w) =>
-                          w.status === "open" &&
-                          ((w.pendingReview && w.pendingReview > 0) ||
-                            (w.blockers && w.blockers > 0)),
-                      ),
-                    },
-                    {
-                      key: "done",
-                      heading: t("დასრულებული / გაუქმებული", "Closed"),
-                      items: data.items.filter((w) =>
-                        ["completed", "cancelled"].includes(w.status),
-                      ),
-                    },
-                  ].map((col) => (
-                    <div key={col.key} className="task-board-column">
-                      <h3 className="text-sm font-semibold mb-2">
-                        {col.heading} ({col.items.length})
-                      </h3>
-                      <div className="space-y-2">
-                        {col.items.map((w) => (
-                          <div key={w.id} className="task-board-card">
-                            <div className="flex items-center justify-between gap-2 text-xs">
-                              <span className="status-badge" data-status={w.priority === "urgent" ? "rejected" : "pending"}>
-                                {label(w.priority)}
-                              </span>
-                              <small>{w.used}/{w.capacity}</small>
-                            </div>
-                            <strong className="block text-sm mt-1 break-words">{w.title}</strong>
-                            <small className="block text-xs mt-1">{w.unitName}</small>
-                            <small className="block text-xs mt-1">
-                              {new Date(w.deadline).toLocaleString(ka ? "ka-GE" : "en-GB", { hour12: false })}
-                            </small>
-                            <div className="mt-2">
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                disabled={locked}
-                                onClick={() => {
-                                  setSelected(w.id);
-                                  setEditing(null);
-                                  setAction(null);
-                                  setError("");
-                                }}
-                              >
-                                {t("გახსნა", "Open")}
-                              </Button>
-                            </div>
-                          </div>
-                        ))}
-                        {!col.items.length && (
-                          <p className="text-xs opacity-60">{t("ცარიელია", "Empty")}</p>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                <TaskBoardView
+                  items={data.items}
+                  ka={ka}
+                  now={now}
+                  locked={locked}
+                  t={t}
+                  label={label}
+                  onSelect={(id) => {
+                    setSelected(id);
+                    setEditing(null);
+                    setAction(null);
+                    setError("");
+                  }}
+                />
               ) : displayMode === "timeline" ? (
-                <div className="task-timeline-list space-y-3" aria-label={t("ვადების განრიგი", "Timeline view")}>
-                  {[...data.items]
-                    .sort(
-                      (a, b) =>
-                        new Date(a.deadline).getTime() - new Date(b.deadline).getTime(),
-                    )
-                    .map((w) => {
-                      const dl = new Date(w.deadline).getTime();
-                      const isOverdue = dl <= now && ["open", "offered"].includes(w.status);
-                      const isSoon = !isOverdue && dl - now <= 48 * 3600_000;
-                      return (
-                        <div key={w.id} className="task-timeline-row">
-                          <div className="min-w-0">
-                            <span
-                              className="status-badge"
-                              data-status={
-                                isOverdue
-                                  ? "rejected"
-                                  : isSoon
-                                    ? "pending"
-                                    : "approved"
-                              }
-                            >
-                              {isOverdue
-                                ? t("ვადაგადაცილებული", "Overdue")
-                                : isSoon
-                                  ? t("48 სთ-ში", "Due within 48h")
-                                  : label(w.status)}
-                            </span>
-                            <strong className="ml-2 break-words">{w.title}</strong>
-                            <p className="text-xs opacity-75 mt-1">
-                              {w.unitName} · {w.used}/{w.capacity} ·{" "}
-                              {new Date(w.deadline).toLocaleString(ka ? "ka-GE" : "en-GB", {
-                                hour12: false,
-                              })}
-                            </p>
-                          </div>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            disabled={locked}
-                            onClick={() => {
-                              setSelected(w.id);
-                              setEditing(null);
-                              setAction(null);
-                              setError("");
-                            }}
-                          >
-                            {t("გახსნა", "Open")}
-                          </Button>
-                        </div>
-                      );
-                    })}
-                </div>
+                <TaskTimelineView
+                  items={data.items}
+                  ka={ka}
+                  now={now}
+                  locked={locked}
+                  t={t}
+                  label={label}
+                  onSelect={(id) => {
+                    setSelected(id);
+                    setEditing(null);
+                    setAction(null);
+                    setError("");
+                  }}
+                />
               ) : (
                 rows(data.items)
               )}

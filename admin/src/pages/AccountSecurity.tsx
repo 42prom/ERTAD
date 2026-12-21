@@ -6,7 +6,8 @@ import {
   type FormEvent,
 } from "react";
 import { accountApi, type OwnSession } from "../api/account";
-import { authApi } from "../api/client";
+import { StepUpTotpField } from "../components/StepUpTotpField";
+import { stepUpWithOptionalTotp } from "../components/stepUp";
 import { apiErrorStatus } from "../api/errors";
 import { useAsyncResource } from "../components/useAsyncResource";
 import { useConsolePreferences } from "../components/useConsolePreferences";
@@ -26,6 +27,7 @@ export default function AccountSecurity() {
   const load = useCallback(() => accountApi.sessions(before), [before]);
   const resource = useAsyncResource(JSON.stringify([before, revision]), load);
   const [password, setPassword] = useState(""),
+    [totpCode, setTotpCode] = useState(""),
     [newPassword, setNewPassword] = useState(""),
     [repeat, setRepeat] = useState("");
   const [target, setTarget] = useState<OwnSession | "others" | null>(null),
@@ -70,8 +72,9 @@ export default function AccountSecurity() {
     let mutationStarted = false;
     try {
       // Always confirm the real current password; the demo shortcut does not change credentials.
-      await authApi.stepUp(password);
+      await stepUpWithOptionalTotp(password, totpCode);
       setPassword("");
+      setTotpCode("");
       mutationStarted = true;
       if (kind === "password") {
         await accountApi.changePassword(newPassword);
@@ -357,6 +360,11 @@ export default function AccountSecurity() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
+            <StepUpTotpField
+              id="account-security-totp"
+              value={totpCode}
+              onChange={setTotpCode}
+            />
             {!target && (
               <>
                 <Input
@@ -406,6 +414,7 @@ export default function AccountSecurity() {
                   onClick={() => {
                     setTarget(null);
                     setPassword("");
+                    setTotpCode("");
                     setConfirmed(false);
                   }}
                 >

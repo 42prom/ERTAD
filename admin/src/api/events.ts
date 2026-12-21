@@ -30,6 +30,7 @@ export interface MobilizationEvent {
   status: "open" | "completed" | "cancelled";
   version: number;
   canManage: boolean;
+  canParticipate?: boolean;
   rewardPolicy: "once_per_event";
   contributionOffer: WorkDetail["contributionOffer"];
   capacityLimit?: number | null;

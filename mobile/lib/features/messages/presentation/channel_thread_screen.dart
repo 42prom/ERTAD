@@ -1,10 +1,18 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:video_player/video_player.dart';
 
 import '../../../core/feedback/ertad_feedback.dart';
+import '../../../core/network/media_cache_service.dart';
 import '../../../core/network/mobile_api_client.dart';
+import '../../../core/network/mobile_realtime_stream.dart';
 import '../../../core/shell/shell_l10n.dart';
 import '../../../core/state/offline_action_queue.dart';
 import '../../../core/state/shell_providers.dart';
@@ -46,6 +54,7 @@ class ChannelThreadScreen extends ConsumerStatefulWidget {
 class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
   final TextEditingController _composer = TextEditingController();
   final ScrollController _scroll = ScrollController();
+  StreamSubscription<MobileRealtimeSignal>? _sseSub;
 
   late Map<String, dynamic> _channel;
   List<Map<String, dynamic>> _messages = const [];
@@ -77,10 +86,19 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
     super.initState();
     _channel = Map<String, dynamic>.from(widget.initialChannel);
     _loadThread(scrollToEnd: true);
+    _sseSub = ref
+        .read(shellSessionProvider.notifier)
+        .realtimeSignals
+        .listen((sig) {
+      if (!mounted || sig.topic != 'channel') return;
+      if (sig.channelId != null && sig.channelId != _channelId) return;
+      _loadThread(scrollToEnd: true);
+    });
   }
 
   @override
   void dispose() {
+    _sseSub?.cancel();
     _composer.dispose();
     _scroll.dispose();
     super.dispose();
@@ -89,10 +107,16 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
   GlobalKey _keyForSeq(int seq) =>
       _messageKeys.putIfAbsent(seq, () => GlobalKey());
 
-  Future<Uint8List> _getAttachmentBytes(String attachmentId) {
+  Future<Uint8List> _getAttachmentBytes(String attachmentId, {String ext = 'webp'}) {
     final cached = _attachmentBytesCache[attachmentId];
     if (cached != null) return Future<Uint8List>.value(cached);
+    final cacheKey = 'ch:$_channelId:$attachmentId';
     return _attachmentLoadFutures.putIfAbsent(attachmentId, () async {
+      final diskBytes = await MediaCacheService.instance.getBytes(cacheKey, ext: ext);
+      if (diskBytes != null && diskBytes.isNotEmpty) {
+        _attachmentBytesCache[attachmentId] = diskBytes;
+        return diskBytes;
+      }
       final bytes = await ref
           .read(mobileApiClientProvider)
           .downloadChannelAttachment(
@@ -102,9 +126,43 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
           );
       if (bytes.isNotEmpty) {
         _attachmentBytesCache[attachmentId] = bytes;
+        await MediaCacheService.instance.putBytes(cacheKey, bytes, ext: ext);
       }
       return bytes;
     });
+  }
+
+  Future<File?> _getAttachmentFile(
+    String attachmentId, {
+    String ext = 'mp4',
+  }) async {
+    final cacheKey = 'ch:$_channelId:$attachmentId';
+    final cached = await MediaCacheService.instance.getCachedFile(
+      cacheKey,
+      ext: ext,
+    );
+    if (cached != null) return cached;
+    final bytes = await _getAttachmentBytes(attachmentId, ext: ext);
+    if (bytes.isEmpty) return null;
+    return MediaCacheService.instance.putBytes(cacheKey, bytes, ext: ext);
+  }
+
+  Future<void> _openPdfAttachment(String attachmentId) async {
+    try {
+      final bytes = await _getAttachmentBytes(attachmentId, ext: 'pdf');
+      if (!mounted || bytes.isEmpty) return;
+      final dir = await getTemporaryDirectory();
+      final safeId = attachmentId.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
+      final file = File('${dir.path}${Platform.pathSeparator}ertad_$safeId.pdf');
+      await file.writeAsBytes(bytes, flush: true);
+      if (!mounted) return;
+      await SharePlus.instance.share(
+        ShareParams(files: [XFile(file.path, mimeType: 'application/pdf')]),
+      );
+    } catch (err) {
+      if (!mounted) return;
+      ref.read(ertadFeedbackProvider.notifier).showError(err);
+    }
   }
 
   Future<void> _loadThread({bool scrollToEnd = false}) async {
@@ -199,11 +257,99 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
     final bytes = await picked.readAsBytes();
     if (!mounted || bytes.isEmpty) return;
     final lower = picked.path.toLowerCase();
-    final contentType = lower.endsWith('.png') ? 'image/png' : 'image/jpeg';
+    final contentType = lower.endsWith('.png')
+        ? 'image/png'
+        : lower.endsWith('.webp')
+            ? 'image/webp'
+            : 'image/jpeg';
+    if (bytes.length > 5 * 1024 * 1024) {
+      ref.read(ertadFeedbackProvider.notifier).showWarning(
+        shellTr(
+          context,
+          'media_photo_too_large',
+          fallback: 'Photo must be 5 MB or smaller',
+        ),
+      );
+      return;
+    }
     setState(() {
       _stagedImageBytes = bytes;
       _stagedImageContentType = contentType;
     });
+  }
+
+  Future<void> _pickVideoForComposer() async {
+    if (_sending || !_canPost || _channelId.isEmpty) return;
+    final picker = ImagePicker();
+    final picked = await picker.pickVideo(
+      source: ImageSource.gallery,
+      maxDuration: const Duration(seconds: 60),
+    );
+    if (picked == null || !mounted) return;
+    final bytes = await picked.readAsBytes();
+    if (!mounted || bytes.isEmpty) return;
+    if (bytes.length > 25 * 1024 * 1024) {
+      ref.read(ertadFeedbackProvider.notifier).showWarning(
+        shellTr(
+          context,
+          'media_video_too_large',
+          fallback: 'Video must be 25 MB or smaller',
+        ),
+      );
+      return;
+    }
+    final lower = picked.path.toLowerCase();
+    setState(() {
+      _stagedImageBytes = bytes;
+      _stagedImageContentType = lower.endsWith('.webm') ? 'video/webm' : 'video/mp4';
+    });
+  }
+
+  Future<void> _pickMediaSheet() async {
+    if (_sending || !_canPost || _channelId.isEmpty) return;
+    final p = context.ertad;
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      builder: (ctx) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ErtadModalSheetHeader(
+              icon: Icons.perm_media_outlined,
+              title: shellTr(ctx, 'feed_add_media', fallback: 'Media'),
+              closeTooltip: shellTr(ctx, 'close', fallback: 'Close'),
+            ),
+            const SizedBox(height: 8),
+            ListTile(
+              leading: Icon(Icons.photo_library_outlined, color: p.primary),
+              title: Text(
+                shellTr(ctx, 'media_gallery_photo', fallback: 'Photo from gallery'),
+              ),
+              onTap: () => Navigator.of(ctx).pop('photo'),
+            ),
+            ListTile(
+              leading: Icon(Icons.videocam_outlined, color: p.secondary),
+              title: Text(
+                shellTr(
+                  ctx,
+                  'media_gallery_video',
+                  fallback: 'Short video (up to 60s)',
+                ),
+              ),
+              onTap: () => Navigator.of(ctx).pop('video'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null) return;
+    if (choice == 'photo') {
+      await _pickImageForComposer();
+    } else if (choice == 'video') {
+      await _pickVideoForComposer();
+    }
   }
 
   Future<void> _openFullPhotoViewer(Uint8List bytes) async {
@@ -239,17 +385,6 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
         ),
       ),
     );
-  }
-
-  Future<void> _previewAttachment(String attachmentId) async {
-    try {
-      final bytes = await _getAttachmentBytes(attachmentId);
-      if (!mounted || bytes.isEmpty) return;
-      await _openFullPhotoViewer(bytes);
-    } catch (err) {
-      if (!mounted) return;
-      ref.read(ertadFeedbackProvider.notifier).showError(err);
-    }
   }
 
   void _scrollBottom() {
@@ -311,7 +446,11 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
       await api.postChannelMessage(
         organizationId: widget.organizationId,
         channelId: _channelId,
-        body: text.isEmpty ? '[Photo]' : text,
+        body: text.isEmpty
+            ? (_stagedImageContentType.startsWith('video/')
+                  ? '[Video]'
+                  : '[Photo]')
+            : text,
         replyId: replyId,
         attachmentId: attachmentId,
       );
@@ -946,7 +1085,19 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
             color: p.primary,
           ),
           label: Text('PDF$sizeText'),
-          onPressed: () => _previewAttachment(attachmentId),
+          onPressed: () => _openPdfAttachment(attachmentId),
+        ),
+      );
+    }
+
+    if (mediaType.startsWith('video/')) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: _ChannelVideoAttachment(
+          loadFile: () => _getAttachmentFile(
+            attachmentId,
+            ext: mediaType.contains('webm') ? 'webm' : 'mp4',
+          ),
         ),
       );
     }
@@ -1057,10 +1208,13 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
     final attBytesCount = (attMap?['bytes'] as num?)?.toInt();
 
     final rawBody = msg['body']?.toString() ?? '';
+    final trimmedRawBody = rawBody.trim();
     final hideDummyPhotoText =
         !removed &&
-        rawBody.trim() == '[Photo]' &&
-        (hasAttachment || mediaType.startsWith('image/'));
+        (trimmedRawBody == '[Photo]' || trimmedRawBody == '[Video]') &&
+        (hasAttachment ||
+            mediaType.startsWith('image/') ||
+            mediaType.startsWith('video/'));
     final displayBody = removed
         ? shellTr(
             context,
@@ -1069,8 +1223,10 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
           )
         : hideDummyPhotoText
         ? ''
-        : rawBody.trim() == '[Photo]'
+        : trimmedRawBody == '[Photo]'
         ? shellTr(context, 'msg_photo_label', fallback: '📷 Photo')
+        : trimmedRawBody == '[Video]'
+        ? '🎬 Video'
         : rawBody;
 
     final bubbleColor = isHighlighted
@@ -1261,12 +1417,23 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
                   children: [
                     ClipRRect(
                       borderRadius: BorderRadius.circular(8),
-                      child: Image.memory(
-                        _stagedImageBytes!,
-                        width: 52,
-                        height: 52,
-                        fit: BoxFit.cover,
-                      ),
+                      child: _stagedImageContentType.startsWith('video/')
+                          ? Container(
+                              width: 52,
+                              height: 52,
+                              color: Colors.black87,
+                              child: const Icon(
+                                Icons.videocam_rounded,
+                                color: Colors.white,
+                                size: 24,
+                              ),
+                            )
+                          : Image.memory(
+                              _stagedImageBytes!,
+                              width: 52,
+                              height: 52,
+                              fit: BoxFit.cover,
+                            ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -1274,11 +1441,13 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            shellTr(
-                              context,
-                              'msg_photo_staged',
-                              fallback: 'Photo ready to send',
-                            ),
+                            _stagedImageContentType.startsWith('video/')
+                                ? 'VIDEO'
+                                : shellTr(
+                                    context,
+                                    'msg_photo_staged',
+                                    fallback: 'Photo ready to send',
+                                  ),
                             style: Theme.of(context).textTheme.labelMedium
                                 ?.copyWith(fontWeight: FontWeight.w700),
                           ),
@@ -1309,12 +1478,12 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
               IconButton(
                 tooltip: shellTr(
                   context,
-                  'msg_attach_photo',
-                  fallback: 'Attach photo',
+                  'feed_add_media',
+                  fallback: 'Media',
                 ),
-                onPressed: _sending ? null : _pickImageForComposer,
+                onPressed: _sending ? null : _pickMediaSheet,
                 icon: Icon(
-                  Icons.photo_library_outlined,
+                  Icons.perm_media_outlined,
                   color: _stagedImageBytes != null ? p.primary : p.muted,
                 ),
               ),
@@ -1377,6 +1546,148 @@ class _ChannelThreadScreenState extends ConsumerState<ChannelThreadScreen> {
             ],
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ChannelVideoAttachment extends StatefulWidget {
+  final Future<File?> Function() loadFile;
+
+  const _ChannelVideoAttachment({required this.loadFile});
+
+  @override
+  State<_ChannelVideoAttachment> createState() => _ChannelVideoAttachmentState();
+}
+
+class _ChannelVideoAttachmentState extends State<_ChannelVideoAttachment> {
+  VideoPlayerController? _controller;
+  bool _loading = false;
+  bool _failed = false;
+  bool _muted = false;
+
+  @override
+  void dispose() {
+    _controller?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _initOrToggle() async {
+    if (_controller != null && _controller!.value.isInitialized) {
+      if (_controller!.value.isPlaying) {
+        await _controller!.pause();
+      } else {
+        await _controller!.play();
+      }
+      if (mounted) setState(() {});
+      return;
+    }
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _failed = false;
+    });
+    try {
+      final file = await widget.loadFile();
+      if (!mounted || file == null) {
+        if (mounted) setState(() => _failed = true);
+        return;
+      }
+      final ctrl = VideoPlayerController.file(file);
+      await ctrl.initialize();
+      await ctrl.setLooping(true);
+      await ctrl.setVolume(_muted ? 0 : 1);
+      await ctrl.play();
+      if (!mounted) {
+        await ctrl.dispose();
+        return;
+      }
+      setState(() => _controller = ctrl);
+    } catch (_) {
+      if (mounted) setState(() => _failed = true);
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _toggleMute() async {
+    final next = !_muted;
+    setState(() => _muted = next);
+    await _controller?.setVolume(next ? 0 : 1);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final initialized = _controller?.value.isInitialized ?? false;
+    final playing = _controller?.value.isPlaying ?? false;
+    final ratio = initialized && _controller!.value.aspectRatio > 0
+        ? _controller!.value.aspectRatio.clamp(0.75, 1.78).toDouble()
+        : 16 / 9;
+
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 280),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(14),
+        child: AspectRatio(
+          aspectRatio: ratio,
+          child: Stack(
+            alignment: Alignment.center,
+            children: [
+              Container(color: Colors.black87),
+              if (initialized) VideoPlayer(_controller!),
+              Positioned.fill(
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    onTap: _initOrToggle,
+                    child: Center(
+                      child: _loading
+                          ? const CircularProgressIndicator(color: Colors.white)
+                          : !playing
+                              ? Container(
+                                  width: 52,
+                                  height: 52,
+                                  decoration: BoxDecoration(
+                                    color: Colors.black54,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white70,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    _failed
+                                        ? Icons.refresh_rounded
+                                        : Icons.play_arrow_rounded,
+                                    color: Colors.white,
+                                    size: 30,
+                                  ),
+                                )
+                              : const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              ),
+              if (initialized)
+                Positioned(
+                  right: 8,
+                  bottom: 8,
+                  child: IconButton.filledTonal(
+                    style: IconButton.styleFrom(
+                      backgroundColor: Colors.black54,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(36, 36),
+                    ),
+                    onPressed: _toggleMute,
+                    icon: Icon(
+                      _muted ? Icons.volume_off_rounded : Icons.volume_up_rounded,
+                      size: 18,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }

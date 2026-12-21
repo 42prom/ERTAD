@@ -1111,7 +1111,7 @@ class LocalizationService extends ChangeNotifier {
     'home_kpi_events': '48-სთ ივენთი',
     'home_kpi_inbox': 'წაუკითხავი',
     'home_manager_bar': 'ჯგუფის მენეჯერის რიგი',
-    'status_points_title': 'კონტრიბუციის ქულები (ხილულ სკოპში)',
+    'status_points_title': 'დაგროვილი ქულები',
     'status_points_note':
         'მხოლოდ პრივატული ისტორია — ლიდერბორდების, XP-ს და ფულადი გადაცვლის გარეშე.',
     'status_memberships_title': 'წევრობები და კონფიდენციალურობა',

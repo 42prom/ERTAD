@@ -8,8 +8,9 @@ import {
 import { Link } from "react-router-dom";
 import { reviewApi, type MembershipChange as Change } from "../api/reviews";
 import { apiErrorStatus } from "../api/errors";
-import { authApi } from "../api/client";
 import { demoApi } from "../api/demo";
+import { StepUpTotpField } from "./StepUpTotpField";
+import { stepUpWithOptionalTotp } from "./stepUp";
 import { useAsyncResource } from "./useAsyncResource";
 import { useConsolePreferences } from "./useConsolePreferences";
 import Button from "./ui/Button";
@@ -58,6 +59,7 @@ function ChangeForm({
     [reason, setReason] = useState(""),
     [confirmedVersion, setConfirmedVersion] = useState<number | null>(null),
     [password, setPassword] = useState(""),
+    [totpCode, setTotpCode] = useState(""),
     [demo, setDemo] = useState(false),
     [busy, setBusy] = useState(false),
     [pending, setPending] = useState<Change | null>(null),
@@ -126,11 +128,12 @@ function ChangeForm({
     setPending(input);
     try {
       if (demo) await demoApi.stepUp();
-      else await authApi.stepUp(password);
+      else await stepUpWithOptionalTotp(password, totpCode);
       await reviewApi.change(input);
       setPending(null);
       setSaved(true);
       setPassword("");
+      setTotpCode("");
       window.dispatchEvent(new Event("ertad-reviews-changed"));
     } catch (e) {
       const status = apiErrorStatus(e);
@@ -411,14 +414,21 @@ function ChangeForm({
                   )}
                 </label>
                 {!demo && (
-                  <Input
-                    label={t("პაროლი", "Password")}
-                    type="password"
-                    autoComplete="current-password"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    required
-                  />
+                  <>
+                    <Input
+                      label={t("პაროლი", "Password")}
+                      type="password"
+                      autoComplete="current-password"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      required
+                    />
+                    <StepUpTotpField
+                      id="membership-change-totp"
+                      value={totpCode}
+                      onChange={setTotpCode}
+                    />
+                  </>
                 )}
                 <Button
                   type="submit"

@@ -7,6 +7,7 @@ import { retryDeadlockedTransaction } from '../../db/client';
 import { createErrorWithCode } from '../../middleware/errorHandler';
 import { hashAdminPassword, validateAdminPassword } from '../../services/adminPassword';
 import { SecurityService } from '../../services/security';
+import { createRedisRateLimitStore } from '../security/redisRateLimitStore';
 import { rateLimitKey, requestSecurityLimits } from '../security/securityLimits';
 
 const requestSchema = z
@@ -88,6 +89,7 @@ export function createRecoveryRouter() {
       windowMs: 15 * 60_000,
       limit: (_req, res) => requestSecurityLimits(res).loginFailures,
       keyGenerator: rateLimitKey,
+      store: createRedisRateLimitStore(undefined, 'ertad:rl:recovery:'),
       standardHeaders: 'draft-8',
       legacyHeaders: false,
       handler: (_req, res) =>

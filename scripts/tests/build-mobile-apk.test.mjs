@@ -83,3 +83,32 @@ test('resolveMobileBuildArgs --release normalizes trailing slashes, omits dev fl
     /Loopback\/emulator host is not allowed/
   );
 });
+
+test('resolveMobileBuildArgs --test-aab enforces tunnel origin + Play Integrity project and omits dev flags', () => {
+  const result = resolveMobileBuildArgs(['--test-aab'], {
+    ERTAD_TUNNEL_ORIGIN: 'https://tunnel.example.invalid/',
+    PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER: '460641170685',
+  });
+  assert.equal(result.mode, 'test-aab');
+  assert.equal(result.apiBaseUrl, 'https://tunnel.example.invalid/api/v1');
+  assert.equal(result.projectNumber, '460641170685');
+  assert.equal(
+    result.args.some((a) => a.includes('ERTAD_DEV_WORKSPACE')),
+    false
+  );
+  assert.deepEqual(result.args, [
+    'build',
+    'appbundle',
+    '--release',
+    '--no-pub',
+    '--dart-define=API_BASE_URL=https://tunnel.example.invalid/api/v1',
+  ]);
+
+  assert.throws(
+    () =>
+      resolveMobileBuildArgs(['--test-aab'], {
+        ERTAD_TUNNEL_ORIGIN: 'https://tunnel.example.invalid/',
+      }),
+    /PLAY_INTEGRITY_CLOUD_PROJECT_NUMBER/
+  );
+});

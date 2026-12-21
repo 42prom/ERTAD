@@ -162,6 +162,7 @@ export function verifyAssertionSignature(params: {
   publicKeySpki: string;
   algorithm: number;
   previousSignCount: number;
+  requireUserVerification?: boolean;
 }): VerifiedAssertion {
   const clientDataBuf = parseClientData(
     params.clientDataJSON,
@@ -179,6 +180,10 @@ export function verifyAssertionSignature(params: {
   const flags = authData[32];
   if ((flags & 0x01) === 0) {
     throw new Error('MISSING_USER_PRESENCE');
+  }
+  const requireUv = params.requireUserVerification ?? process.env.NODE_ENV === 'production';
+  if (requireUv && (flags & 0x04) === 0) {
+    throw new Error('MISSING_USER_VERIFICATION');
   }
   const signCount = authData.readUInt32BE(33);
   if (params.previousSignCount > 0 && signCount <= params.previousSignCount) {

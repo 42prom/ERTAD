@@ -15,6 +15,7 @@ import {
 } from '../../services/adminSession';
 import { SecurityService } from '../../services/security';
 import { createChannelRouter } from '../communication/channels';
+import { createFeedRouter } from '../communication/feed';
 import { createInboxRouter } from '../communication/inbox';
 import { createRealtimeRouter } from '../communication/realtime';
 import { createDecisionRouter } from '../decisions/polls';
@@ -455,7 +456,10 @@ export function createMobileApiRouter(
   // Withholds private/group chats, voting writes, and work/event mutations until
   // the member completes eID biometric verification (when policy requires it).
   const requireBiometricAssurance = (req: Request, res: Response, next: NextFunction): void => {
-    if (process.env.ERTAD_ENFORCE_MOBILE_BIOMETRIC === 'false') {
+    if (
+      process.env.NODE_ENV !== 'production' &&
+      process.env.ERTAD_ENFORCE_MOBILE_BIOMETRIC === 'false'
+    ) {
       next();
       return;
     }
@@ -476,6 +480,7 @@ export function createMobileApiRouter(
           next();
           return;
         }
+        res.locals.logRoute = req.baseUrl || '/api/v1/mobile';
         const reason = gate?.reason ?? 'BIOMETRIC_VERIFICATION_REQUIRED';
         res.status(403).set('Cache-Control', 'no-store').json({
           error: { code: reason, message: 'Biometric verification required' },
@@ -498,17 +503,18 @@ export function createMobileApiRouter(
   router.use('/decisions', requireBiometricOnWrite, createDecisionRouter());
   router.use('/work', requireBiometricOnWrite, createWorkRouter());
   router.use('/work-evidence', requireBiometricAssurance, createEvidenceRouter());
-  router.use('/work-material-files', createMaterialFilesRouter());
-  router.use('/collective', createCollectiveRouter());
+  router.use('/work-material-files', requireBiometricOnWrite, createMaterialFilesRouter());
+  router.use('/collective', requireBiometricOnWrite, createCollectiveRouter());
   router.use('/channels', requireBiometricAssurance, createChannelRouter());
+  router.use('/feed', requireBiometricOnWrite, createFeedRouter());
   router.use('/inbox', createInboxRouter());
-  router.use('/invitations', createInvitationsRouter());
-  router.use('/reviews', createReviewRouter());
-  router.use('/territory', createTerritoryRouter());
-  router.use('/units', createUnitRouter());
-  router.use('/members', createMemberDirectoryRouter());
+  router.use('/invitations', requireBiometricOnWrite, createInvitationsRouter());
+  router.use('/reviews', requireBiometricOnWrite, createReviewRouter());
+  router.use('/territory', requireBiometricOnWrite, createTerritoryRouter());
+  router.use('/units', requireBiometricOnWrite, createUnitRouter());
+  router.use('/members', requireBiometricAssurance, createMemberDirectoryRouter());
   router.use('/account', createSelfAccountRouter([origin]));
-  router.use('/stream', createRealtimeRouter());
+  router.use('/stream', requireBiometricAssurance, createRealtimeRouter());
   router.use('/m4', createMobileM4Router());
 
   return router;

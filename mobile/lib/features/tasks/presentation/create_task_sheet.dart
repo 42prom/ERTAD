@@ -151,20 +151,21 @@ class _CreateTaskSheetState extends ConsumerState<_CreateTaskSheet> {
                       ),
                     )
                   else ...[
-                    DropdownButtonFormField<String>(
-                      initialValue: _selectedUnitId,
-                      decoration: InputDecoration(
-                        labelText: shellTr(
-                          context,
-                          'mgr_unit_label',
-                          fallback: 'Target unit',
-                        ),
+                    ErtadSelectField<String>(
+                      label: shellTr(
+                        context,
+                        'mgr_unit_label',
+                        fallback: 'Target unit',
                       ),
-                      items: _units
+                      value: _selectedUnitId,
+                      hasSelection: _selectedUnitId != null,
+                      sheetIcon: Icons.add_task_rounded,
+                      options: _units
+                          .where((u) => u['id'] != null)
                           .map(
-                            (u) => DropdownMenuItem<String>(
-                              value: u['id']?.toString(),
-                              child: Text(u['name']?.toString() ?? ''),
+                            (u) => ErtadSelectOption<String>(
+                              value: u['id'].toString(),
+                              label: u['name']?.toString() ?? '',
                             ),
                           )
                           .toList(growable: false),

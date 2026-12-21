@@ -26,6 +26,13 @@ export default function PlatformVerification({
   canControlDevices,
   refreshRevision,
 }: PlatformVerificationProps) {
+  let currentUserId: string | null = null;
+  try {
+    const raw = sessionStorage.getItem("admin_user");
+    currentUserId = raw ? ((JSON.parse(raw) as { id?: string })?.id ?? null) : null;
+  } catch {
+    currentUserId = null;
+  }
   const { language } = useConsolePreferences();
   const ka = language === "ka";
   const t = (ge: string, en: string) => (ka ? ge : en);
@@ -570,7 +577,7 @@ export default function PlatformVerification({
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  {canApprove && (
+                  {canApprove && (!currentUserId || prop.proposerId !== currentUserId) && (
                     <>
                       <Button
                         size="sm"

@@ -11,8 +11,9 @@ export async function verifyMonitoringBrowser(page: Page) {
       new URL(r.url()).pathname === "/api/v1/admin/platform/monitoring" &&
       r.status() === 200,
   );
+  await page.locator(".console-nav-item[href='/platform']").click();
   await page
-    .locator(".console-nav-item[href='/platform/monitoring']")
+    .getByRole("button", { name: "Security monitoring", exact: true })
     .click();
   const data = await (await response).json();
   expect(data.totals.login_failed).toBeGreaterThan(0);
@@ -35,8 +36,15 @@ export async function verifyMonitoringBrowser(page: Page) {
     for (const theme of ["light", "dark"]) {
       await setConsoleAppearance(page, language, theme);
       // Appearance helper reloads the app, so return to the monitoring tab.
+      await page.locator(".console-nav-item[href='/platform']").click();
       await page
-        .locator(".console-nav-item[href='/platform/monitoring']")
+        .getByRole("button", {
+          name:
+            language === "ka"
+              ? "უსაფრთხოების მონიტორინგი"
+              : "Security monitoring",
+          exact: true,
+        })
         .click();
       await expect(
         page.getByRole("heading", {
@@ -65,12 +73,14 @@ export async function verifyMonitoringBrowser(page: Page) {
   await expect(
     page.getByRole("heading", { name: "Active web sessions", exact: true }),
   ).toBeVisible();
+  await page.locator(".console-nav-item[href='/platform']").click();
   await page
-    .locator(".console-nav-item[href='/platform/monitoring']")
+    .getByRole("button", { name: "Security monitoring", exact: true })
     .click();
   await page.getByRole("button", { name: "Open audit", exact: true }).click();
+  await page.waitForURL((u) => u.pathname === "/platform/audit");
   await expect(
-    page.locator(".console-nav-item[href='/platform/audit']"),
+    page.locator(".console-nav-item[href='/platform']"),
   ).toHaveAttribute("aria-current", "page");
   console.log(
     "PASS monitoring browser: real counters, filters, bounded coverage, audit/session navigation, both languages/themes and four widths",

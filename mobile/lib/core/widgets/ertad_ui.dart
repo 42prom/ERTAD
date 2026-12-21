@@ -240,6 +240,11 @@ class ErtadStateBanner extends StatelessWidget {
       _ => p.primary,
     };
 
+    final stackVertical =
+        actionLabel != null &&
+        onAction != null &&
+        (message.length > 30 || actionLabel!.length > 10);
+
     return Semantics(
       liveRegion: true,
       child: Container(
@@ -250,29 +255,79 @@ class ErtadStateBanner extends StatelessWidget {
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: fg.withValues(alpha: 0.30)),
         ),
-        child: Row(
-          children: [
-            Icon(icon, size: 18, color: fg),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                message,
-                style: Theme.of(
-                  context,
-                ).textTheme.bodySmall?.copyWith(color: p.text),
+        child: stackVertical
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.only(top: 1),
+                        child: Icon(icon, size: 18, color: fg),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          message,
+                          style: Theme.of(
+                            context,
+                          ).textTheme.bodySmall?.copyWith(color: p.text),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 38),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        backgroundColor: fg.withValues(
+                          alpha: p.isDark ? 0.22 : 0.14,
+                        ),
+                        foregroundColor: fg,
+                        shape: const StadiumBorder(),
+                      ),
+                      onPressed: onAction,
+                      child: Text(
+                        actionLabel!,
+                        style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                          color: fg,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              )
+            : Row(
+                children: [
+                  Icon(icon, size: 18, color: fg),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      message,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.bodySmall?.copyWith(color: p.text),
+                    ),
+                  ),
+                  if (actionLabel != null && onAction != null)
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 44),
+                        foregroundColor: fg,
+                      ),
+                      onPressed: onAction,
+                      child: Text(actionLabel!),
+                    ),
+                ],
               ),
-            ),
-            if (actionLabel != null && onAction != null)
-              TextButton(
-                style: TextButton.styleFrom(
-                  minimumSize: const Size(48, 48),
-                  foregroundColor: fg,
-                ),
-                onPressed: onAction,
-                child: Text(actionLabel!),
-              ),
-          ],
-        ),
       ),
     );
   }
@@ -766,10 +821,11 @@ class ErtadModalSheetHeader extends StatelessWidget {
             Expanded(
               child: Text(
                 title,
-                maxLines: 1,
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: Theme.of(context).textTheme.titleMedium?.copyWith(
                   fontSize: 18,
+                  height: 1.2,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -988,13 +1044,13 @@ class ErtadCategoryBar extends StatelessWidget {
               fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
             ),
           ),
-          if (cat.badgeCount > 0) ...[
+          if (cat.badgeCount > 0 && !selected) ...[
             const SizedBox(width: 6),
             Container(
               width: 7,
               height: 7,
               decoration: BoxDecoration(
-                color: selected ? p.primary : p.danger,
+                color: p.danger,
                 shape: BoxShape.circle,
               ),
             ),
@@ -1013,7 +1069,7 @@ class ErtadCategoryBar extends StatelessWidget {
           child: Container(
             constraints: const BoxConstraints(minHeight: 42),
             padding: EdgeInsets.symmetric(
-              horizontal: flushSegment ? 6 : 14,
+              horizontal: flushSegment ? (items.length >= 4 ? 4 : 6) : 14,
               vertical: 8,
             ),
             child: Center(
@@ -1101,28 +1157,32 @@ class ErtadTabScrollView extends StatelessWidget {
   }
 }
 
-/// Safe text-input dialog whose [TextEditingController] lives inside a [StatefulWidget]
-/// so it is never disposed while the dialog exit animation is still running.
+/// Unified text-input modal bottom sheet keeping safe controller disposal
+/// and automatic keyboard inset clearance.
 Future<String?> showErtadTextInputDialog(
   BuildContext context, {
   required String title,
   required String hintText,
   required String cancelLabel,
   required String confirmLabel,
+  String? initialValue,
   String? destructiveLabel,
   String? destructiveValue,
   TextInputType keyboardType = TextInputType.text,
   TextCapitalization textCapitalization = TextCapitalization.none,
   bool uppercaseResult = false,
 }) {
-  return showDialog<String>(
+  return showModalBottomSheet<String>(
     context: context,
     useRootNavigator: true,
-    builder: (_) => _ErtadTextInputDialog(
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (_) => _ErtadTextInputSheet(
       title: title,
       hintText: hintText,
       cancelLabel: cancelLabel,
       confirmLabel: confirmLabel,
+      initialValue: initialValue,
       destructiveLabel: destructiveLabel,
       destructiveValue: destructiveValue,
       keyboardType: keyboardType,
@@ -1132,22 +1192,24 @@ Future<String?> showErtadTextInputDialog(
   );
 }
 
-class _ErtadTextInputDialog extends StatefulWidget {
+class _ErtadTextInputSheet extends StatefulWidget {
   final String title;
   final String hintText;
   final String cancelLabel;
   final String confirmLabel;
+  final String? initialValue;
   final String? destructiveLabel;
   final String? destructiveValue;
   final TextInputType keyboardType;
   final TextCapitalization textCapitalization;
   final bool uppercaseResult;
 
-  const _ErtadTextInputDialog({
+  const _ErtadTextInputSheet({
     required this.title,
     required this.hintText,
     required this.cancelLabel,
     required this.confirmLabel,
+    this.initialValue,
     this.destructiveLabel,
     this.destructiveValue,
     required this.keyboardType,
@@ -1156,11 +1218,13 @@ class _ErtadTextInputDialog extends StatefulWidget {
   });
 
   @override
-  State<_ErtadTextInputDialog> createState() => _ErtadTextInputDialogState();
+  State<_ErtadTextInputSheet> createState() => _ErtadTextInputSheetState();
 }
 
-class _ErtadTextInputDialogState extends State<_ErtadTextInputDialog> {
-  final TextEditingController _controller = TextEditingController();
+class _ErtadTextInputSheetState extends State<_ErtadTextInputSheet> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialValue ?? '',
+  );
 
   @override
   void dispose() {
@@ -1175,35 +1239,523 @@ class _ErtadTextInputDialogState extends State<_ErtadTextInputDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: Text(widget.title),
-      content: TextField(
-        controller: _controller,
-        autofocus: true,
-        keyboardType: widget.keyboardType,
-        textCapitalization: widget.textCapitalization,
-        textInputAction: TextInputAction.done,
-        onSubmitted: (_) => _submit(),
-        decoration: InputDecoration(
-          hintText: widget.hintText,
-          border: const OutlineInputBorder(),
+    final p = context.ertad;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          16 + MediaQuery.viewInsetsOf(context).bottom,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ErtadModalSheetHeader(
+              icon: Icons.edit_outlined,
+              title: widget.title,
+              closeTooltip: widget.cancelLabel,
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _controller,
+              autofocus: true,
+              keyboardType: widget.keyboardType,
+              textCapitalization: widget.textCapitalization,
+              textInputAction: TextInputAction.done,
+              onSubmitted: (_) => _submit(),
+              decoration: InputDecoration(
+                hintText: widget.hintText,
+              ),
+            ),
+            if (widget.destructiveLabel != null &&
+                widget.destructiveValue != null) ...[
+              const SizedBox(height: 10),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton.icon(
+                  onPressed: () =>
+                      Navigator.of(context).pop(widget.destructiveValue),
+                  icon: Icon(Icons.delete_outline_rounded, size: 18, color: p.danger),
+                  label: Text(
+                    widget.destructiveLabel!,
+                    style: TextStyle(color: p.danger),
+                  ),
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(),
+                    child: Text(widget.cancelLabel),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  flex: 2,
+                  child: FilledButton(
+                    onPressed: _submit,
+                    child: Text(widget.confirmLabel),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
-      actions: [
-        if (widget.destructiveLabel != null && widget.destructiveValue != null)
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(widget.destructiveValue),
-            child: Text(
-              widget.destructiveLabel!,
-              style: TextStyle(color: Theme.of(context).colorScheme.error),
+    );
+  }
+}
+
+/// Option model for [ErtadSelectField], [showErtadPickerSheet], and [showErtadChoiceSheet].
+class ErtadSelectOption<T> {
+  final T value;
+  final String label;
+  final String? subtitle;
+  final IconData? icon;
+
+  const ErtadSelectOption({
+    required this.value,
+    required this.label,
+    this.subtitle,
+    this.icon,
+  });
+}
+
+class _ErtadPickerSelection<T> {
+  final T value;
+  const _ErtadPickerSelection(this.value);
+}
+
+/// Unified bottom-sheet picker replacing unstyled Dropdown menus across the app.
+Future<T?> showErtadChoiceSheet<T>(
+  BuildContext context, {
+  required String title,
+  required List<ErtadSelectOption<T>> options,
+  T? currentValue,
+  IconData icon = Icons.list_alt_rounded,
+  String? searchHint,
+}) async {
+  final res = await showErtadPickerSheet<T>(
+    context,
+    title: title,
+    options: options,
+    currentValue: currentValue,
+    hasSelection: currentValue != null,
+    icon: icon,
+    searchHint: searchHint,
+  );
+  return res?.$1;
+}
+
+/// Internal record-returning picker distinguishing "cancelled" (`null`) from picking `null`.
+Future<(T,)?> showErtadPickerSheet<T>(
+  BuildContext context, {
+  required String title,
+  required List<ErtadSelectOption<T>> options,
+  T? currentValue,
+  bool hasSelection = true,
+  IconData icon = Icons.tune_rounded,
+  String? searchHint,
+}) async {
+  final picked = await showModalBottomSheet<_ErtadPickerSelection<T>>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) => _ErtadPickerSheet<T>(
+      title: title,
+      options: options,
+      currentValue: currentValue,
+      hasSelection: hasSelection,
+      icon: icon,
+      searchHint: searchHint,
+    ),
+  );
+  if (picked == null) return null;
+  return (picked.value,);
+}
+
+class _ErtadPickerSheet<T> extends StatefulWidget {
+  final String title;
+  final List<ErtadSelectOption<T>> options;
+  final T? currentValue;
+  final bool hasSelection;
+  final IconData icon;
+  final String? searchHint;
+
+  const _ErtadPickerSheet({
+    required this.title,
+    required this.options,
+    required this.currentValue,
+    required this.hasSelection,
+    required this.icon,
+    this.searchHint,
+  });
+
+  @override
+  State<_ErtadPickerSheet<T>> createState() => _ErtadPickerSheetState<T>();
+}
+
+class _ErtadPickerSheetState<T> extends State<_ErtadPickerSheet<T>> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.ertad;
+    final showSearch = widget.options.length >= 8;
+    final q = _query.trim().toLowerCase();
+    final filtered = q.isEmpty
+        ? widget.options
+        : widget.options
+              .where(
+                (o) =>
+                    o.label.toLowerCase().contains(q) ||
+                    (o.subtitle?.toLowerCase().contains(q) ?? false),
+              )
+              .toList(growable: false);
+    final maxSheetHeight = MediaQuery.sizeOf(context).height * 0.72;
+
+    return SafeArea(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxSheetHeight),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            12,
+            16,
+            12 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ErtadModalSheetHeader(
+                icon: widget.icon,
+                title: widget.title,
+              ),
+              if (showSearch) ...[
+                const SizedBox(height: 12),
+                TextField(
+                  onChanged: (v) => setState(() => _query = v),
+                  decoration: InputDecoration(
+                    prefixIcon: const Icon(Icons.search_rounded, size: 20),
+                    hintText: widget.searchHint ?? 'ძიება / Search',
+                    isDense: true,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 10),
+              Flexible(
+                child: filtered.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 28),
+                        child: Center(
+                          child: Text(
+                            '—',
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodyMedium
+                                ?.copyWith(color: p.muted),
+                          ),
+                        ),
+                      )
+                    : ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: filtered.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 6),
+                        itemBuilder: (ctx, idx) {
+                          final opt = filtered[idx];
+                          final selected =
+                              widget.hasSelection &&
+                              opt.value == widget.currentValue;
+                          return Material(
+                            color: selected ? p.primarySoft : p.elevated,
+                            borderRadius: BorderRadius.circular(14),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () => Navigator.of(ctx).pop(
+                                _ErtadPickerSelection<T>(opt.value),
+                              ),
+                              child: Container(
+                                constraints: const BoxConstraints(minHeight: 50),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 11,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(
+                                    color: selected
+                                        ? p.primary.withValues(alpha: 0.45)
+                                        : p.hairline,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    if (opt.icon != null) ...[
+                                      Icon(
+                                        opt.icon,
+                                        size: 20,
+                                        color: selected ? p.primary : p.muted,
+                                      ),
+                                      const SizedBox(width: 12),
+                                    ],
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Text(
+                                            opt.label,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodyLarge
+                                                ?.copyWith(
+                                                  fontWeight: selected
+                                                      ? FontWeight.w700
+                                                      : FontWeight.w500,
+                                                  color: selected
+                                                      ? p.primary
+                                                      : p.text,
+                                                ),
+                                          ),
+                                          if (opt.subtitle != null &&
+                                              opt.subtitle!.isNotEmpty) ...[
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              opt.subtitle!,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .bodySmall
+                                                  ?.copyWith(color: p.muted),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                    ),
+                                    if (selected)
+                                      Icon(
+                                        Icons.check_rounded,
+                                        size: 20,
+                                        color: p.primary,
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Unified form selector field that opens a rounded, searchable modal sheet
+/// instead of a raw Material dropdown menu.
+class ErtadSelectField<T> extends StatelessWidget {
+  final String label;
+  final String? hintText;
+  final T? value;
+  final bool hasSelection;
+  final List<ErtadSelectOption<T>> options;
+  final ValueChanged<T>? onChanged;
+  final IconData sheetIcon;
+  final String? searchHint;
+  final bool enabled;
+
+  const ErtadSelectField({
+    super.key,
+    required this.label,
+    this.hintText,
+    required this.value,
+    this.hasSelection = true,
+    required this.options,
+    required this.onChanged,
+    this.sheetIcon = Icons.tune_rounded,
+    this.searchHint,
+    this.enabled = true,
+  });
+
+  ErtadSelectOption<T>? _selectedOption() {
+    if (!hasSelection) return null;
+    for (final opt in options) {
+      if (opt.value == value) return opt;
+    }
+    return null;
+  }
+
+  Future<void> _openPicker(BuildContext context) async {
+    if (!enabled || onChanged == null || options.isEmpty) return;
+    FocusScope.of(context).unfocus();
+    final res = await showErtadPickerSheet<T>(
+      context,
+      title: label,
+      options: options,
+      currentValue: value,
+      hasSelection: hasSelection,
+      icon: sheetIcon,
+      searchHint: searchHint,
+    );
+    if (res != null) {
+      onChanged!(res.$1);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final p = context.ertad;
+    final selected = _selectedOption();
+    final effectiveHint = hintText == label ? null : hintText;
+    final displayText = selected?.label ?? effectiveHint ?? '';
+    final isPlaceholder = selected == null;
+
+    return Semantics(
+      button: true,
+      enabled: enabled && onChanged != null,
+      label: label,
+      value: displayText.isNotEmpty ? displayText : label,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: enabled && onChanged != null ? () => _openPicker(context) : null,
+        child: InputDecorator(
+          decoration: InputDecoration(
+            labelText: label,
+            suffixIcon: Icon(
+              Icons.keyboard_arrow_down_rounded,
+              color: enabled ? p.muted : p.muted.withValues(alpha: 0.45),
             ),
           ),
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(widget.cancelLabel),
+          isEmpty: isPlaceholder && displayText.isEmpty,
+          child: displayText.isEmpty
+              ? const SizedBox.shrink()
+              : Row(
+                  children: [
+                    if (selected?.icon != null) ...[
+                      Icon(selected!.icon, size: 18, color: p.primary),
+                      const SizedBox(width: 8),
+                    ],
+                    Expanded(
+                      child: Text(
+                        displayText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodyLarge?.copyWith(
+                          color: isPlaceholder ? p.muted : p.text,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
         ),
-        FilledButton(onPressed: _submit, child: Text(widget.confirmLabel)),
-      ],
+      ),
+    );
+  }
+}
+
+/// Unified modal confirmation bottom sheet replacing scattered AlertDialog prompts.
+Future<bool> showErtadConfirmSheet(
+  BuildContext context, {
+  required String title,
+  required String body,
+  required String cancelLabel,
+  required String confirmLabel,
+  IconData icon = Icons.help_outline_rounded,
+  bool destructive = false,
+}) async {
+  final res = await showModalBottomSheet<bool>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    useSafeArea: true,
+    builder: (ctx) {
+      final p = ctx.ertad;
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ErtadModalSheetHeader(
+                icon: icon,
+                tone: destructive ? ErtadTone.danger : ErtadTone.primary,
+                title: title,
+                closeTooltip: cancelLabel,
+              ),
+              const SizedBox(height: 10),
+              Text(
+                body,
+                style: Theme.of(ctx).textTheme.bodyMedium?.copyWith(color: p.muted),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      onPressed: () => Navigator.of(ctx).pop(false),
+                      child: Text(cancelLabel),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    flex: 2,
+                    child: FilledButton(
+                      style: destructive
+                          ? FilledButton.styleFrom(backgroundColor: p.danger)
+                          : null,
+                      onPressed: () => Navigator.of(ctx).pop(true),
+                      child: Text(confirmLabel),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+  return res == true;
+}
+
+/// Compact right-aligned tonal stadium CTA pill replacing full-width action bars.
+class ErtadCompactActionPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onPressed;
+
+  const ErtadCompactActionPill({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Align(
+      alignment: Alignment.centerRight,
+      child: FilledButton.tonalIcon(
+        onPressed: onPressed,
+        style: FilledButton.styleFrom(
+          minimumSize: const Size(48, 42),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          shape: const StadiumBorder(),
+        ),
+        icon: Icon(icon, size: 18),
+        label: Text(label),
+      ),
     );
   }
 }

@@ -1,5 +1,10 @@
 import { useNavigate, useParams } from "react-router-dom";
-import { platformSections, platformPath, type PlatformSection } from "../components/platformSections";
+import {
+  platformHubs,
+  platformSections,
+  platformPath,
+  type PlatformSection,
+} from "../components/platformSections";
 import PlatformProviders from "../components/PlatformProviders";
 import PlatformMail from "../components/PlatformMail";
 import PlatformSecurityLimits from "../components/PlatformSecurityLimits";
@@ -357,10 +362,15 @@ export default function Platform() {
                       "ცვლილების შესანახად დაადასტურეთ პაროლი; საბოლოო გააქტიურებას ამტკიცებს მეორე ტექნიკური მიმომხილველი.",
                       "Confirm your password to submit a change; a second independent reviewer approves activation.",
                     )
-                  : t(
-                      "ამ ანგარიშით ამტკიცებთ ოპერატორის მიერ შეთავაზებულ ცვლილებებს. პარამეტრების რედაქტირებისთვის შედით როგორც ტექნიკური ადმინისტრატორი.",
-                      "Use this account to approve or reject operator proposals. Sign in as Technical Administrator to edit settings.",
-                    )}
+                  : access.permissions.some((p) => p.endsWith(".approve"))
+                    ? t(
+                        "ამ ანგარიშით ამტკიცებთ ოპერატორის მიერ შეთავაზებულ ცვლილებებს. პარამეტრების რედაქტირებისთვის შედით როგორც ტექნიკური ადმინისტრატორი.",
+                        "Use this account to approve or reject operator proposals. Sign in as Technical Administrator to edit settings.",
+                      )
+                    : t(
+                        "მხოლოდ წაკითხვის წვდომა — ცვლილებების შეთავაზების ან დამტკიცების უფლება არ გაქვთ.",
+                        "Read-only technical access — you cannot propose or approve changes.",
+                      )}
               </span>
             </div>
             {import.meta.env.DEV && (
@@ -374,49 +384,43 @@ export default function Platform() {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap gap-2">
-            {(access.permissions.includes("platform.integrations.read") ||
-              access.permissions.includes("platform.verification.read")) && (
-              <Button
-                size="sm"
-                variant={tab === "integrations" ? "primary" : "secondary"}
-                onClick={() => setTab("integrations")}
-              >
-                {t(
-                  "Google / Push / Telegram / WhatsApp / Viber",
-                  "Google / Push / Telegram / WhatsApp / Viber",
-                )}
-              </Button>
-            )}
-            {access.permissions.includes("platform.providers.read") && (
-              <Button
-                size="sm"
-                variant={tab === "email" ? "primary" : "secondary"}
-                onClick={() => setTab("email")}
-              >
-                {t("ელფოსტა (SMTP / SendGrid)", "Email (SMTP / SendGrid)")}
-              </Button>
-            )}
-            {access.permissions.includes("platform.verification.read") && (
-              <Button
-                size="sm"
-                variant={tab === "verification" ? "primary" : "secondary"}
-                onClick={() => setTab("verification")}
-              >
-                {t("ბიომეტრია და მოწყობილობები", "Biometrics & devices")}
-              </Button>
-            )}
-            {access.permissions.includes("platform.network.read") && (
-              <Button
-                size="sm"
-                variant={tab === "network" ? "primary" : "secondary"}
-                onClick={() => setTab("network")}
-              >
-                {t("ქსელის დაცვა", "Network protection")}
-              </Button>
-            )}
+            {access.technicalAccount &&
+              (() => {
+                const currentHub = activeSection?.hub ?? "system";
+                const hubSections = platformSections.filter(
+                  (s) =>
+                    s.hub === currentHub &&
+                    access.permissions.includes(s.permission),
+                );
+                const hubInfo = platformHubs.find((h) => h.key === currentHub);
+                return hubSections.map((s) => (
+                  <Button
+                    key={s.key}
+                    size="sm"
+                    variant={tab === s.key ? "primary" : "secondary"}
+                    aria-label={
+                      hubSections.length === 1 && hubInfo
+                        ? `${ka ? hubInfo.ka : hubInfo.en}: ${ka ? s.ka : s.en}`
+                        : ka
+                          ? s.ka
+                          : s.en
+                    }
+                    onClick={() => setTab(s.key)}
+                  >
+                    {ka ? s.ka : s.en}
+                  </Button>
+                ));
+              })()}
           </div>
           {access.permissions.some(
-            (p) => p.endsWith(".propose") || p.endsWith(".approve"),
+            (p) =>
+              p.endsWith(".propose") ||
+              p.endsWith(".approve") ||
+              p.endsWith(".revoke") ||
+              p.endsWith(".hold") ||
+              p.endsWith(".release") ||
+              p.endsWith(".control") ||
+              p.endsWith(".test"),
           ) && (
             <div className="flex items-center gap-2">
               {stepUpExpiresAt ? (
@@ -536,6 +540,7 @@ export default function Platform() {
         access?.permissions.includes("platform.sessions.read") && (
           <PlatformSessions
             canRevoke={access.permissions.includes("platform.sessions.revoke")}
+            canReadAccounts={access.permissions.includes("platform.accounts.read")}
             refreshRevision={revision}
           />
         )}

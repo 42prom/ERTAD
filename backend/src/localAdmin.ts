@@ -14,6 +14,7 @@ import { createMaterialFilesRouter } from './modules/work/materialFiles';
 import { createCollectiveRouter } from './modules/governance/collective';
 import { createInboxRouter } from './modules/communication/inbox';
 import { createChannelRouter } from './modules/communication/channels';
+import { createFeedRouter } from './modules/communication/feed';
 import { createWorkspaceRouter } from './modules/governance/workspace';
 import { createRealtimeRouter } from './modules/communication/realtime';
 import { createInvitationsRouter } from './modules/identity/invitations';
@@ -81,6 +82,7 @@ export function createAdminApiRouter(
   router.use('/collective', createCollectiveRouter());
   router.use('/inbox', createInboxRouter());
   router.use('/channels', createChannelRouter());
+  router.use('/feed', createFeedRouter());
   router.use('/workspace', createWorkspaceRouter());
   router.use('/stream', createRealtimeRouter(origins));
   // Authenticating the local browser does not activate legacy role-based product operations.

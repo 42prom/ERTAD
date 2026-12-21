@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { authApi } from "../api/client";
 import { invitationsApi, type InviteContact } from "../api/invitations";
+import { StepUpTotpField } from "./StepUpTotpField";
+import { stepUpWithOptionalTotp } from "./stepUp";
 import { useConsolePreferences } from "./useConsolePreferences";
 import Card from "./ui/Card";
 import Button from "./ui/Button";
@@ -20,6 +21,7 @@ export default function RevokeInviteContact({
     t = (ka: string, en: string) => (language === "ka" ? ka : en);
   const [open, setOpen] = useState(false),
     [password, setPassword] = useState(""),
+    [totpCode, setTotpCode] = useState(""),
     [confirmed, setConfirmed] = useState(false),
     [busy, setBusy] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null),
@@ -41,6 +43,7 @@ export default function RevokeInviteContact({
     if (lock.current) return;
     setOpen(false);
     setPassword("");
+    setTotpCode("");
     setConfirmed(false);
   }
   async function submit(e: FormEvent) {
@@ -50,14 +53,16 @@ export default function RevokeInviteContact({
     setBusy(true);
     let success = false;
     try {
-      await authApi.stepUp(password);
+      await stepUpWithOptionalTotp(password, totpCode);
       setPassword("");
+      setTotpCode("");
       await invitationsApi.revokeContact(organizationId, contact.id);
       success = true;
     } catch {
       /* The parent refreshes current state without an automatic mutation retry. */
     } finally {
       setPassword("");
+      setTotpCode("");
       setConfirmed(false);
       setOpen(false);
       setBusy(false);
@@ -84,6 +89,7 @@ export default function RevokeInviteContact({
         disabled={disabled || busy}
         onClick={() => {
           setPassword("");
+          setTotpCode("");
           setConfirmed(false);
           setOpen(true);
         }}
@@ -133,6 +139,12 @@ export default function RevokeInviteContact({
               value={password}
               disabled={busy}
               onChange={(e) => setPassword(e.target.value)}
+            />
+            <StepUpTotpField
+              id="revoke-contact-totp"
+              value={totpCode}
+              onChange={setTotpCode}
+              disabled={busy}
             />
             <div className="flex flex-wrap gap-3">
               <Button

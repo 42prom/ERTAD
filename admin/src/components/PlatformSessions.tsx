@@ -7,7 +7,8 @@ import {
   type PlatformSessions as SessionList,
   type SessionReason,
 } from "../api/platform";
-import { authApi } from "../api/client";
+import { StepUpTotpField } from "./StepUpTotpField";
+import { stepUpWithOptionalTotp } from "./stepUp";
 import { useConsolePreferences } from "./useConsolePreferences";
 import Card from "./ui/Card";
 import Button from "./ui/Button";
@@ -16,9 +17,11 @@ import Select from "./ui/Select";
 
 export default function PlatformSessions({
   canRevoke,
+  canReadAccounts = true,
   refreshRevision = 0,
 }: {
   canRevoke: boolean;
+  canReadAccounts?: boolean;
   refreshRevision?: number;
 }) {
   const { language } = useConsolePreferences();
@@ -29,7 +32,8 @@ export default function PlatformSessions({
     [success, setSuccess] = useState(false);
   const [selection, setSelection] = useState<PlatformSession | null>(null);
   const [reason, setReason] = useState<SessionReason>("suspected_compromise"),
-    [password, setPassword] = useState("");
+    [password, setPassword] = useState(""),
+    [totpCode, setTotpCode] = useState("");
   const [pending, setPending] = useState(false),
     [writeError, setWriteError] = useState(false);
   const [attempted, setAttempted] = useState(false);
@@ -71,6 +75,7 @@ export default function PlatformSessions({
     if (!pending) {
       setSelection(null);
       setPassword("");
+      setTotpCode("");
       request.current = null;
     }
   };
@@ -167,7 +172,7 @@ export default function PlatformSessions({
                             {t("შეწყვეტა", "Revoke")}
                           </Button>
                         )}
-                        {s.accountId&&<Link className="underline inline-flex min-h-11 items-center" to={'/platform/accounts?account='+s.accountId}>{t('ანგარიშის დაცვა','Protect account')}</Link>}
+                        {canReadAccounts && s.accountId && <Link className="underline inline-flex min-h-11 items-center" to={'/platform/accounts?account='+s.accountId}>{t('ანგარიშის დაცვა','Protect account')}</Link>}
                       </td>
                     </tr>
                   ))}
@@ -224,8 +229,9 @@ export default function PlatformSessions({
                 requestId: crypto.randomUUID(),
               };
               try {
-                await authApi.stepUp(password);
+                await stepUpWithOptionalTotp(password, totpCode);
                 setPassword("");
+                setTotpCode("");
                 await platformApi.revokeSession(request.current);
                 setSelection(null);
                 request.current = null;
@@ -235,6 +241,7 @@ export default function PlatformSessions({
               } catch {
                 setWriteError(true);
                 setPassword("");
+                setTotpCode("");
                 clear();
               } finally {
                 setPending(false);
@@ -275,6 +282,12 @@ export default function PlatformSessions({
               disabled={pending}
               required
               onChange={(e) => setPassword(e.target.value)}
+            />
+            <StepUpTotpField
+              id="platform-sessions-totp"
+              value={totpCode}
+              onChange={setTotpCode}
+              disabled={pending}
             />
             {writeError && (
               <p role="alert">

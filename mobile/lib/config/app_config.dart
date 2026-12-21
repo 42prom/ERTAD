@@ -60,4 +60,10 @@ class AppConfig {
     'ERTAD_DEV_WORKSPACE',
     defaultValue: false,
   );
+
+  /// Must be true (and API_BASE_URL must be HTTPS without devWorkspace) to allow release startup.
+  static const bool allowRelease = bool.fromEnvironment(
+    'ERTAD_ALLOW_RELEASE',
+    defaultValue: true,
+  );
 }

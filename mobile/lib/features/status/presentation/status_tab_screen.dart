@@ -166,8 +166,8 @@ class StatusTabScreen extends ConsumerWidget {
             icon: Icons.verified_outlined,
             title: shellTr(
               context,
-              'status_activity_history',
-              fallback: 'My Activity Ledger',
+              'status_empty_title',
+              fallback: 'No activity yet',
             ),
             body: shellTr(
               context,
@@ -390,32 +390,41 @@ class _PersonalReferralsCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          Row(
-            children: [
-              Expanded(
-                child: _RefStatCell(
-                  value: '$directCount',
-                  subtitle:
-                      '$directVerified ${shellTr(context, 'ref_verified_label', fallback: 'Verified')}',
-                  label: shellTr(
-                    context,
-                    'ref_direct_label',
-                    fallback: 'Direct',
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _RefStatCell(
+                    value: '$directCount',
+                    subtitle:
+                        '$directVerified ${shellTr(context, 'ref_verified_label', fallback: 'Verified')}',
+                    label: shellTr(
+                      context,
+                      'ref_direct_label',
+                      fallback: 'Direct',
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _RefStatCell(
-                  value: '$networkTotal',
-                  label: shellTr(
-                    context,
-                    'ref_network_label',
-                    fallback: 'Network',
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _RefStatCell(
+                    value: '$networkTotal',
+                    subtitle: shellTr(
+                      context,
+                      'ref_network_sub',
+                      fallback: 'L1 + L2',
+                    ),
+                    subtitleMuted: true,
+                    label: shellTr(
+                      context,
+                      'ref_network_label',
+                      fallback: 'Network',
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
           const SizedBox(height: 10),
           Container(
@@ -603,8 +612,14 @@ class _RefStatCell extends StatelessWidget {
   final String value;
   final String label;
   final String? subtitle;
+  final bool subtitleMuted;
 
-  const _RefStatCell({required this.value, required this.label, this.subtitle});
+  const _RefStatCell({
+    required this.value,
+    required this.label,
+    this.subtitle,
+    this.subtitleMuted = false,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -618,36 +633,43 @@ class _RefStatCell extends StatelessWidget {
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          FittedBox(
-            fit: BoxFit.scaleDown,
-            alignment: Alignment.centerLeft,
-            child: Text(
-              value,
-              style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w800,
-                color: p.text,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  value,
+                  style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: p.text,
+                  ),
+                ),
               ),
-            ),
-          ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(
-              context,
-            ).textTheme.labelSmall?.copyWith(color: p.muted),
+              const SizedBox(height: 2),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(
+                  context,
+                ).textTheme.labelSmall?.copyWith(color: p.muted),
+              ),
+            ],
           ),
           if (subtitle != null) ...[
-            const SizedBox(height: 1),
+            const SizedBox(height: 4),
             Text(
               subtitle!,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(
-                context,
-              ).textTheme.labelSmall?.copyWith(color: p.success, fontSize: 10),
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: subtitleMuted ? p.muted : p.success,
+                fontSize: 10,
+              ),
             ),
           ],
         ],

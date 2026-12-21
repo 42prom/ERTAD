@@ -258,10 +258,10 @@ export class AuditExportService {
       throw new Error('Cannot export non-anonymized voter records.');
     }
 
-    const configuredMinimum = Number.parseInt(process.env.MIN_K_ANONYMITY || '30', 10);
+    const configuredMinimum = Number.parseInt(process.env.MIN_K_ANONYMITY || '1', 10);
     const pollMinimum = Number(poll.min_k_anonymity) || 0;
     const privacyThreshold = Math.max(
-      Number.isInteger(configuredMinimum) ? configuredMinimum : 30,
+      Number.isInteger(configuredMinimum) ? configuredMinimum : 1,
       pollMinimum
     );
     if (totalVotes < privacyThreshold) {

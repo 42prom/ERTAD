@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { inboxApi, type InboxItem, type InboxPage } from "../api/inbox";
 import { useConsolePreferences } from "../components/useConsolePreferences";
+import { RequestsHubTabs } from "../components/ConsoleSectionTabs";
 import Card from "../components/ui/Card";
 import Button from "../components/ui/Button";
 import Select from "../components/ui/Select";
@@ -53,7 +54,7 @@ export default function Inbox() {
         work: t("დავალებები", "Tasks"),
         event: t("ღონისძიებები", "Events"),
         event_follow_up: t("მოახლოებული ღონისძიება", "Upcoming event"),
-        decision: t("პულები და გამოკითხვები", "Polls and surveys"),
+        decision: t("კენჭისყრები და გამოკითხვები", "Polls and surveys"),
         decision_participate: t("მონაწილეობა", "Participate"),
         moderation: t("არხების მოდერაცია", "Channel moderation"),
         contribution: t(
@@ -244,6 +245,7 @@ export default function Inbox() {
   }
   return (
     <section className="review-page">
+      <RequestsHubTabs />
       <header className="page-header">
         <h1>{t("შემოსული მოთხოვნები", "Inbox")}</h1>
         <p>

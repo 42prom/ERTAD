@@ -35,6 +35,9 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
         throw new Error(`${devFlag} is forbidden in production`);
       }
     }
+    if (env.ERTAD_ENFORCE_MOBILE_BIOMETRIC === 'false') {
+      throw new Error('ERTAD_ENFORCE_MOBILE_BIOMETRIC=false is forbidden in production');
+    }
     if (origin.protocol !== 'https:') {
       throw new Error('Production WEB_ORIGIN must use HTTPS');
     }
@@ -74,13 +77,25 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
       if (!['localhost', '127.0.0.1'].includes(origin.hostname)) {
         throw new Error('Local admin requires a loopback web origin');
       }
-      if (!['127.0.0.1', 'localhost', '::1'].includes(env.HOST ?? '127.0.0.1')) {
+      if (
+        env.ERTAD_DOCKER_PRIVATE_NET !== 'true' &&
+        !['127.0.0.1', 'localhost', '::1'].includes(env.HOST ?? '127.0.0.1')
+      ) {
         throw new Error('Local admin requires a loopback API listener');
       }
       if (!env.API_KEY_ENCRYPTION_SECRET || env.API_KEY_ENCRYPTION_SECRET.length < 32) {
         throw new Error('Local admin encryption key is required');
       }
     }
+  }
+
+  let trustProxy: number | false = isProd ? 1 : false;
+  if (env.TRUST_PROXY_HOPS !== undefined && env.TRUST_PROXY_HOPS !== '') {
+    const hops = Number(env.TRUST_PROXY_HOPS);
+    if (!Number.isInteger(hops) || hops < 0 || hops > 10) {
+      throw new Error('Invalid TRUST_PROXY_HOPS');
+    }
+    trustProxy = hops === 0 ? false : hops;
   }
 
   const enableAdminApi = isProd || env.ERTAD_LOCAL_ADMIN === 'true';
@@ -94,6 +109,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env) {
     mode,
     port,
     host: env.HOST ?? (isProd ? '0.0.0.0' : '127.0.0.1'),
+    trustProxy,
     databaseUrl: env.DATABASE_URL!,
     redisUrl: env.REDIS_URL!,
     storageHealthUrl: env.STORAGE_HEALTH_URL!,

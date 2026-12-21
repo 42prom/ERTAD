@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { authApi } from "../api/client";
+import { StepUpTotpField } from "./StepUpTotpField";
+import { stepUpWithOptionalTotp } from "./stepUp";
 import type { CollectiveWrite } from "../api/collective";
 import type { PositionDefinition } from "../api/positions";
 import { useConsolePreferences } from "./useConsolePreferences";
@@ -30,6 +31,7 @@ export default function PositionRetirement({
   const [reason, setReason] = useState(""),
     [confirmed, setConfirmed] = useState(false),
     [password, setPassword] = useState(""),
+    [totpCode, setTotpCode] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const dirty = !!reason || locked;
@@ -49,8 +51,9 @@ export default function PositionRetirement({
     setBusy(true);
     setError("");
     try {
-      if (!demo) await authApi.stepUp(password);
+      if (!demo) await stepUpWithOptionalTotp(password, totpCode);
       setPassword("");
+      setTotpCode("");
       await send({
         operation: "propose",
         organizationId,
@@ -112,15 +115,23 @@ export default function PositionRetirement({
           disabled={locked || busy}
         />
         {!demo && (
-          <Input
-            type="password"
-            autoComplete="current-password"
-            label={t("პაროლის დადასტურება", "Confirm password")}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            disabled={locked || busy}
-          />
+          <>
+            <Input
+              type="password"
+              autoComplete="current-password"
+              label={t("პაროლის დადასტურება", "Confirm password")}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              disabled={locked || busy}
+            />
+            <StepUpTotpField
+              id="position-retire-totp"
+              value={totpCode}
+              onChange={setTotpCode}
+              disabled={locked || busy}
+            />
+          </>
         )}
         <label className="flex gap-2 items-start">
           <input

@@ -961,7 +961,7 @@ try {
     },
   );
   await check(
-    "multi-unit audience estimate/exclusions, scheduled opening, nominations and unlinkable anonymous voting with k>=10 floor",
+    "multi-unit audience estimate/exclusions, scheduled opening, nominations and unlinkable anonymous voting with k>=2 default floor",
     async () => {
       const root = access.accounts[0].unitId;
       const rootEstimate = await command(0, "estimate", {
@@ -973,7 +973,10 @@ try {
         excludedUnitIds: [],
       });
       assert(fullEstimate.electorateCount >= rootEstimate.electorateCount);
-      assert.equal(fullEstimate.meetsAnonymousFloor, fullEstimate.electorateCount >= 10);
+      assert.equal(
+        fullEstimate.meetsAnonymousFloor,
+        fullEstimate.electorateCount >= (fullEstimate.anonymousMinElectorate ?? 2),
+      );
 
       await denied(
         command(2, "estimate", {
@@ -1031,12 +1034,13 @@ try {
       const smallAnon = await command(2, "create", {
         key: randomUUID(),
         unitId: a,
-        title: "Small anonymous poll blocked at k<10",
+        title: "Small anonymous poll blocked below explicit k=10",
         description: "Should fail publish",
         options: ["Yes", "No"],
         quorum: 50,
         closesAt: futureClose,
         privacy: "anonymous",
+        anonymousMinElectorate: 10,
       });
       await denied(
         command(2, "publish", {
@@ -1202,12 +1206,12 @@ try {
         409,
       );
 
-      // Restore default k=10 policy version cleanly after test.
+      // Restore default k=2 policy version cleanly after test.
       await owner.query(
         `INSERT INTO security_limits_proposals(
           proposer_id, request_id, expected_version, api_per_minute, login_failures, lockout_minutes,
           anonymous_min_electorate, reason, status, reviewer_id, review_request_id, reviewed_at, version
-        ) VALUES($1,$2,1,120,5,15,10,'security_tightening','approved',$3,$4,clock_timestamp(),2)`,
+        ) VALUES($1,$2,1,120,5,15,2,'traffic_adjustment','approved',$3,$4,clock_timestamp(),2)`,
         [opUser.id, randomUUID(), revUser.id, randomUUID()],
       );
     },

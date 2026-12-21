@@ -3,7 +3,6 @@ import { ipKeyGenerator, rateLimit, type Store } from 'express-rate-limit';
 import { z } from 'zod';
 import {
   createRedisRateLimitStore,
-  getRateLimitRedisClient,
 } from './redisRateLimitStore';
 
 export const securityLimitsValues = {
@@ -72,7 +71,7 @@ export function requestSecurityLimits(res: Response): Readonly<SecurityLimits> {
 export function rateLimitKey(req: Request, res: Response): string {
   if (res.locals.networkSource === 'cloudflare' && typeof res.locals.networkRateKey === 'string')
     return 'edge:' + res.locals.networkRateKey;
-  return 'peer:' + ipKeyGenerator(req.socket.remoteAddress ?? 'unknown');
+  return 'peer:' + ipKeyGenerator(req.ip ?? req.socket.remoteAddress ?? 'unknown');
 }
 
 export function authenticatedRateLimitKey(req: Request, res: Response): string {
@@ -96,11 +95,8 @@ export function loadSecurityLimits(read?: SecurityLimitsReader): RequestHandler 
   };
 }
 
-const resolveStore = (prefix: string, explicitStore?: Store): Store | undefined => {
-  if (explicitStore) return explicitStore;
-  const client = getRateLimitRedisClient();
-  return client ? createRedisRateLimitStore(client, prefix) : undefined;
-};
+const resolveStore = (prefix: string, explicitStore?: Store): Store =>
+  explicitStore ?? createRedisRateLimitStore(undefined, prefix);
 
 export function createApiLimits(store?: Store) {
   return rateLimit({

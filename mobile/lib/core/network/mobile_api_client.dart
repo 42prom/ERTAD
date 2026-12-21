@@ -6,6 +6,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../../config/app_config.dart';
 
+part 'mobile_api_m4.dart';
+part 'mobile_api_territory.dart';
+part 'mobile_api_feed.dart';
+
 /// Structured API error returned from ERTAD mobile endpoints.
 class MobileApiException implements Exception {
   final int? statusCode;
@@ -92,11 +96,13 @@ class MobileApiClient {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) async {
-          final token =
-              _cachedSessionToken ?? await _safeRead(_sessionTokenKey);
-          if (token != null && token.isNotEmpty) {
-            _cachedSessionToken = token;
-            options.headers['Authorization'] = 'Bearer $token';
+          if (!options.path.endsWith('/mobile/auth/refresh')) {
+            final token =
+                _cachedSessionToken ?? await _safeRead(_sessionTokenKey);
+            if (token != null && token.isNotEmpty) {
+              _cachedSessionToken = token;
+              options.headers['Authorization'] = 'Bearer $token';
+            }
           }
           final method = options.method.toUpperCase();
           if (method != 'GET' && method != 'HEAD' && method != 'OPTIONS') {
@@ -149,6 +155,10 @@ class MobileApiClient {
                   return;
                 } catch (retryError) {
                   if (retryError is DioException) {
+                    if (retryError.response?.statusCode == 401) {
+                      await clearStoredSession();
+                      onUnauthorized?.call();
+                    }
                     handler.next(retryError);
                     return;
                   }
@@ -180,6 +190,15 @@ class MobileApiClient {
       return true;
     }
     return false;
+  }
+
+  Future<String?> getSessionToken() async {
+    final token = _cachedSessionToken ?? await _safeRead(_sessionTokenKey);
+    if (token != null && token.isNotEmpty) {
+      _cachedSessionToken = token;
+      return token;
+    }
+    return null;
   }
 
   Future<void> clearStoredSession() async {
@@ -567,9 +586,11 @@ class MobileApiClient {
           'id': channelId,
           'key': idempotencyKey ?? newIdempotencyKey(),
         },
-        data: Stream.fromIterable(<List<int>>[bytes]),
+        data: bytes,
         options: Options(
           contentType: contentType,
+          sendTimeout: const Duration(seconds: 60),
+          receiveTimeout: const Duration(seconds: 60),
           headers: <String, dynamic>{'Content-Length': bytes.length},
         ),
       );
@@ -593,7 +614,10 @@ class MobileApiClient {
           'id': channelId,
           'attachmentId': attachmentId,
         },
-        options: Options(responseType: ResponseType.bytes),
+        options: Options(
+          responseType: ResponseType.bytes,
+          receiveTimeout: const Duration(seconds: 60),
+        ),
       );
       return Uint8List.fromList(res.data ?? const <int>[]);
     } catch (e) {
@@ -1125,35 +1149,12 @@ class MobileApiClient {
   }
 
   /// Fetches the caller's M4 identity & device assurance status (`/mobile/m4/status`).
-  Future<Map<String, dynamic>> fetchM4Status({String? deviceId}) async {
-    try {
-      final cleanId = deviceId?.trim() ?? '';
-      final res = await _dio.get<Map<String, dynamic>>(
-        '/mobile/m4/status',
-        queryParameters: cleanId.isNotEmpty
-            ? <String, dynamic>{'deviceId': cleanId}
-            : null,
-      );
-      return Map<String, dynamic>.from(res.data ?? const {});
-    } catch (e) {
-      _rethrow(e);
-    }
-  }
+  Future<Map<String, dynamic>> fetchM4Status({String? deviceId}) =>
+      _m4FetchStatus(this, deviceId: deviceId);
 
   /// Requests a single-use cryptographic attestation challenge (`/mobile/m4/attestation/challenge`).
-  Future<Map<String, dynamic>> requestAttestationChallenge(
-    String platform,
-  ) async {
-    try {
-      final res = await _dio.post<Map<String, dynamic>>(
-        '/mobile/m4/attestation/challenge',
-        data: <String, dynamic>{'platform': platform},
-      );
-      return Map<String, dynamic>.from(res.data ?? const {});
-    } catch (e) {
-      _rethrow(e);
-    }
-  }
+  Future<Map<String, dynamic>> requestAttestationChallenge(String platform) =>
+      _m4RequestAttestationChallenge(this, platform);
 
   /// Submits Play Integrity / App Attest proof (`/mobile/m4/attestation/verify`).
   Future<Map<String, dynamic>> verifyDeviceAttestation({
@@ -1164,85 +1165,40 @@ class MobileApiClient {
     required String nonce,
     required String token,
     int counter = 0,
-  }) async {
-    try {
-      final res = await _dio.post<Map<String, dynamic>>(
-        '/mobile/m4/attestation/verify',
-        data: <String, dynamic>{
-          'platform': platform,
-          'provider': provider,
-          'deviceId': deviceId,
-          'appId': appId,
-          'nonce': nonce,
-          'token': token,
-          'counter': counter,
-        },
-      );
-      return Map<String, dynamic>.from(res.data ?? const {});
-    } catch (e) {
-      _rethrow(e);
-    }
-  }
+  }) => _m4VerifyDeviceAttestation(
+    this,
+    platform: platform,
+    provider: provider,
+    deviceId: deviceId,
+    appId: appId,
+    nonce: nonce,
+    token: token,
+    counter: counter,
+  );
 
   /// Fetches public Google OIDC client IDs configured by technical operators (`/mobile/m4/google/config`).
-  Future<Map<String, dynamic>> fetchGoogleOidcConfig() async {
-    try {
-      final res = await _dio.get<Map<String, dynamic>>(
-        '/mobile/m4/google/config',
-      );
-      return Map<String, dynamic>.from(res.data ?? const {});
-    } catch (e) {
-      _rethrow(e);
-    }
-  }
+  Future<Map<String, dynamic>> fetchGoogleOidcConfig() =>
+      _m4FetchGoogleOidcConfig(this);
 
   /// Binds a verified Google OIDC ID token (up to 3 Google accounts per member).
   Future<Map<String, dynamic>> bindGoogleIdentity(
     String idToken, {
     String? emailHint,
     bool makePrimary = false,
-  }) async {
-    try {
-      final res = await _dio.post<Map<String, dynamic>>(
-        '/mobile/m4/google/bind',
-        data: <String, dynamic>{
-          'idToken': idToken,
-          if (emailHint != null && emailHint.trim().isNotEmpty)
-            'emailHint': emailHint.trim(),
-          if (makePrimary) 'makePrimary': true,
-        },
-      );
-      return Map<String, dynamic>.from(res.data ?? const {});
-    } catch (e) {
-      _rethrow(e);
-    }
-  }
+  }) => _m4BindGoogleIdentity(
+    this,
+    idToken,
+    emailHint: emailHint,
+    makePrimary: makePrimary,
+  );
 
   /// Removes a secondary linked Google account (`/mobile/m4/google/remove`).
-  Future<Map<String, dynamic>> removeGoogleAccount(String accountId) async {
-    try {
-      final res = await _dio.post<Map<String, dynamic>>(
-        '/mobile/m4/google/remove',
-        data: <String, dynamic>{'accountId': accountId},
-      );
-      return Map<String, dynamic>.from(res.data ?? const {});
-    } catch (e) {
-      _rethrow(e);
-    }
-  }
+  Future<Map<String, dynamic>> removeGoogleAccount(String accountId) =>
+      _m4RemoveGoogleAccount(this, accountId);
 
   /// Marks one of the caller's linked Google accounts as primary (`/mobile/m4/google/primary`).
-  Future<Map<String, dynamic>> setPrimaryGoogleAccount(String accountId) async {
-    try {
-      final res = await _dio.post<Map<String, dynamic>>(
-        '/mobile/m4/google/primary',
-        data: <String, dynamic>{'accountId': accountId},
-      );
-      return Map<String, dynamic>.from(res.data ?? const {});
-    } catch (e) {
-      _rethrow(e);
-    }
-  }
+  Future<Map<String, dynamic>> setPrimaryGoogleAccount(String accountId) =>
+      _m4SetPrimaryGoogleAccount(this, accountId);
 
   /// Completes eID document/NFC/liveness/face verification (`/mobile/m4/biometric/complete`).
   Future<Map<String, dynamic>> completeBiometricVerification({
@@ -1260,36 +1216,23 @@ class MobileApiClient {
     String? personalNumber,
     String? legalName,
     String? dateOfBirth,
-  }) async {
-    try {
-      final res = await _dio.post<Map<String, dynamic>>(
-        '/mobile/m4/biometric/complete',
-        data: <String, dynamic>{
-          'deviceId': ?deviceId,
-          'sodCscaVerified': sodCscaVerified,
-          'citizenshipCountry': citizenshipCountry,
-          'livenessScore': ?livenessScore,
-          'faceMatchScore': ?faceMatchScore,
-          'personSubjectKey': personSubjectKey,
-          'documentKind': documentKind,
-          'biometricTemplate': ?biometricTemplate,
-          'docPortraitBase64': ?docPortraitBase64,
-          'selfieBase64': ?selfieBase64,
-          if (documentNumber != null && documentNumber.trim().isNotEmpty)
-            'documentNumber': documentNumber.trim(),
-          if (personalNumber != null && personalNumber.trim().isNotEmpty)
-            'personalNumber': personalNumber.trim(),
-          if (legalName != null && legalName.trim().isNotEmpty)
-            'legalName': legalName.trim(),
-          if (dateOfBirth != null && dateOfBirth.trim().isNotEmpty)
-            'dateOfBirth': dateOfBirth.trim(),
-        },
-      );
-      return Map<String, dynamic>.from(res.data ?? const {});
-    } catch (e) {
-      _rethrow(e);
-    }
-  }
+  }) => _m4CompleteBiometricVerification(
+    this,
+    deviceId: deviceId,
+    sodCscaVerified: sodCscaVerified,
+    citizenshipCountry: citizenshipCountry,
+    livenessScore: livenessScore,
+    faceMatchScore: faceMatchScore,
+    personSubjectKey: personSubjectKey,
+    documentKind: documentKind,
+    biometricTemplate: biometricTemplate,
+    docPortraitBase64: docPortraitBase64,
+    selfieBase64: selfieBase64,
+    documentNumber: documentNumber,
+    personalNumber: personalNumber,
+    legalName: legalName,
+    dateOfBirth: dateOfBirth,
+  );
 
   /// Re-authenticates a verified member against their stored encrypted biometric template (`/mobile/m4/biometric/reauth`).
   Future<Map<String, dynamic>> reauthBiometric({
@@ -1301,30 +1244,17 @@ class MobileApiClient {
     String? attestationToken,
     String? attestationNonce,
     String? attestationProvider,
-  }) async {
-    try {
-      final res = await _dio.post<Map<String, dynamic>>(
-        '/mobile/m4/biometric/reauth',
-        data: <String, dynamic>{
-          'livenessScore': ?livenessScore,
-          'faceMatchScore': ?faceMatchScore,
-          if (deviceId != null && deviceId.trim().isNotEmpty)
-            'deviceId': deviceId.trim(),
-          'platform': ?platform,
-          if (selfieBase64 != null && selfieBase64.isNotEmpty)
-            'selfieBase64': selfieBase64,
-          if (attestationToken != null && attestationToken.isNotEmpty)
-            'attestationToken': attestationToken,
-          if (attestationNonce != null && attestationNonce.isNotEmpty)
-            'attestationNonce': attestationNonce,
-          'attestationProvider': ?attestationProvider,
-        },
-      );
-      return Map<String, dynamic>.from(res.data ?? const {});
-    } catch (e) {
-      _rethrow(e);
-    }
-  }
+  }) => _m4ReauthBiometric(
+    this,
+    livenessScore: livenessScore,
+    faceMatchScore: faceMatchScore,
+    deviceId: deviceId,
+    platform: platform,
+    selfieBase64: selfieBase64,
+    attestationToken: attestationToken,
+    attestationNonce: attestationNonce,
+    attestationProvider: attestationProvider,
+  );
 
   Future<T> _withDevStepUpRetry<T>(Future<T> Function() fn) async {
     try {
@@ -1617,11 +1547,17 @@ class MobileApiClient {
     }
   }
 
-  /// Fetches shared Georgian geographic areas reference catalogue (`/mobile/territory/catalogue`).
-  Future<Map<String, dynamic>> fetchTerritoryCatalogue() async {
+  /// Stores or clears the member's saved region code on `/mobile/m4/profile/region`.
+  Future<Map<String, dynamic>> updateMemberRegion({
+    String? regionCode,
+    bool clear = false,
+  }) async {
     try {
-      final res = await _dio.get<Map<String, dynamic>>(
-        '/mobile/territory/catalogue',
+      final res = await _dio.post<Map<String, dynamic>>(
+        '/mobile/m4/profile/region',
+        data: clear
+            ? <String, dynamic>{'clear': true}
+            : <String, dynamic>{'regionCode': regionCode?.trim() ?? ''},
       );
       return Map<String, dynamic>.from(res.data ?? const {});
     } catch (e) {
@@ -1629,53 +1565,28 @@ class MobileApiClient {
     }
   }
 
+  /// Fetches shared Georgian geographic areas reference catalogue (`/mobile/territory/catalogue`).
+  Future<Map<String, dynamic>> fetchTerritoryCatalogue() =>
+      _territoryFetchCatalogue(this);
+
   /// Discovers active organizations with published admission-open groups (`/mobile/territory/organizations`).
-  Future<List<Map<String, dynamic>>> fetchDiscoverableOrganizations() async {
-    try {
-      final res = await _dio.get<Map<String, dynamic>>(
-        '/mobile/territory/organizations',
-      );
-      final raw = (res.data?['items'] as List? ?? const []);
-      return raw.whereType<Map>().map(Map<String, dynamic>.from).toList();
-    } catch (e) {
-      _rethrow(e);
-    }
-  }
+  Future<List<Map<String, dynamic>>> fetchDiscoverableOrganizations() =>
+      _territoryFetchDiscoverableOrganizations(this);
 
   /// Fetches bounded published local groups for a selected area (`/mobile/territory/groups`).
   Future<List<Map<String, dynamic>>> fetchPublishedTerritoryGroups({
     required String organizationId,
     String? areaId,
-  }) async {
-    try {
-      final res = await _dio.get<Map<String, dynamic>>(
-        '/mobile/territory/groups',
-        queryParameters: <String, dynamic>{
-          'organizationId': organizationId,
-          if (areaId != null && areaId.isNotEmpty) 'areaId': areaId,
-        },
-      );
-      final raw = (res.data?['items'] as List? ?? const []);
-      return raw.whereType<Map>().map(Map<String, dynamic>.from).toList();
-    } catch (e) {
-      _rethrow(e);
-    }
-  }
+  }) => _territoryFetchPublishedGroups(
+    this,
+    organizationId: organizationId,
+    areaId: areaId,
+  );
 
   /// Fetches current member's active local groups & pending admission requests (`/mobile/territory/my-groups`).
   Future<Map<String, dynamic>> fetchMyTerritoryGroups({
     required String organizationId,
-  }) async {
-    try {
-      final res = await _dio.get<Map<String, dynamic>>(
-        '/mobile/territory/my-groups',
-        queryParameters: <String, dynamic>{'organizationId': organizationId},
-      );
-      return Map<String, dynamic>.from(res.data ?? const {});
-    } catch (e) {
-      _rethrow(e);
-    }
-  }
+  }) => _territoryFetchMyGroups(this, organizationId: organizationId);
 
   /// Submits a governed member admission request for a published local group (`/mobile/territory/admissions`).
   Future<Map<String, dynamic>> requestGroupAdmission({
@@ -1683,39 +1594,21 @@ class MobileApiClient {
     required String unitId,
     required String reason,
     String? idempotencyKey,
-  }) async {
-    try {
-      final res = await _dio.post<Map<String, dynamic>>(
-        '/mobile/territory/admissions',
-        data: <String, dynamic>{
-          'organizationId': organizationId,
-          'unitId': unitId,
-          'key': idempotencyKey ?? newIdempotencyKey(),
-          'reason': reason.trim(),
-        },
-      );
-      return Map<String, dynamic>.from(res.data ?? const {});
-    } catch (e) {
-      _rethrow(e);
-    }
-  }
+  }) => _territoryRequestGroupAdmission(
+    this,
+    organizationId: organizationId,
+    unitId: unitId,
+    reason: reason,
+    idempotencyKey: idempotencyKey,
+  );
 
   /// Designates or clears the member's primary local group preference (`/mobile/territory/primary-group`).
   Future<Map<String, dynamic>> setPrimaryLocalGroup({
     required String organizationId,
     String? membershipId,
-  }) async {
-    try {
-      final res = await _dio.post<Map<String, dynamic>>(
-        '/mobile/territory/primary-group',
-        data: <String, dynamic>{
-          'organizationId': organizationId,
-          'membershipId': membershipId,
-        },
-      );
-      return Map<String, dynamic>.from(res.data ?? const {});
-    } catch (e) {
-      _rethrow(e);
-    }
-  }
+  }) => _territorySetPrimaryLocalGroup(
+    this,
+    organizationId: organizationId,
+    membershipId: membershipId,
+  );
 }

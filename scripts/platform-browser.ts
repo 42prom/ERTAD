@@ -24,6 +24,8 @@ export async function verifyPlatformBrowser(
     await context.route("**/api/**", async (route) => {
       const url = new URL(route.request().url());
       if (!url.pathname.startsWith("/api/")) return route.continue();
+      if (url.pathname === "/api/v1/admin/stream")
+        return route.fulfill({ status: 204, body: "" });
       try {
         await route.fulfill({
           response: await route.fetch({
@@ -73,8 +75,15 @@ export async function verifyPlatformBrowser(
               { exact: true },
             ),
           ).toBeVisible();
-          await expect(page.locator(".console-nav-item[href='/platform/audit']")).toBeVisible();
+          await expect(page.locator(".console-nav-item[href='/platform']")).toBeVisible();
+          await expect(page.locator(".console-nav-item[href='/platform/sessions']")).toBeVisible();
           await expect(page.locator(".console-nav-item[href='/platform/integrations']")).toBeVisible();
+          await expect(
+            page.getByRole("button", {
+              name: language === "ka" ? "ტექნიკური ჟურნალი" : "Technical audit",
+              exact: true,
+            }),
+          ).toBeVisible();
           await expect(page.locator(".console-nav-item:not([href^='/platform'])")).toHaveCount(0);
           for (const width of [360, 390, 768, 1440]) {
             await page.setViewportSize({ width, height: 1100 });
@@ -89,7 +98,7 @@ export async function verifyPlatformBrowser(
           });
         }
       await page
-        .locator(".console-nav-item[href='/platform/audit']")
+        .getByRole("button", { name: "Technical audit", exact: true })
         .click();
       await expect(page.getByRole("table")).toBeVisible();
       await page.getByLabel("Event category").selectOption("authentication");
@@ -103,11 +112,17 @@ export async function verifyPlatformBrowser(
       await victimContext.route("**/api/**", async (route) => {
         const url = new URL(route.request().url());
         if (!url.pathname.startsWith("/api/")) return route.continue();
-        await route.fulfill({
-          response: await route.fetch({
-            url: endpoint + url.pathname + url.search,
-          }),
-        });
+        if (url.pathname === "/api/v1/admin/stream")
+          return route.fulfill({ status: 204, body: "" });
+        try {
+          await route.fulfill({
+            response: await route.fetch({
+              url: endpoint + url.pathname + url.search,
+            }),
+          });
+        } catch {
+          await route.abort().catch(() => {});
+        }
       });
       try {
         const victimPage = await victimContext.newPage();
@@ -138,6 +153,8 @@ export async function verifyPlatformBrowser(
           .getByLabel("Reason", { exact: true })
           .selectOption("session_hygiene");
         await page.getByLabel("Your password").fill(account.password);
+        // Platform.tsx throttles window focus refreshes to once per 30s.
+        await page.waitForTimeout(31_000);
         const refreshResponse = page.waitForResponse(
           (r) =>
             new URL(r.url()).pathname === "/api/v1/admin/platform/sessions" &&

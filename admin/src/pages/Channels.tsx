@@ -7,6 +7,8 @@ import Input from "../components/ui/Input";
 import Select from "../components/ui/Select";
 import Textarea from "../components/ui/Textarea";
 import { useConsolePreferences } from "../components/useConsolePreferences";
+import TargetAudienceBanner from "../components/TargetAudienceBanner";
+import type { TargetAudiencePayload } from "../components/memberAudience";
 import { demoApi } from "../api/demo";
 import { REALTIME_EVENT, type RealtimeSignal } from "../api/realtime";
 import ChannelRestrictions, {
@@ -41,6 +43,12 @@ export default function Channels() {
   const location = useLocation(),
     navigate = useNavigate(),
     consumed = useRef("");
+  const [targetAudience, setTargetAudience] =
+    useState<TargetAudiencePayload | null>(
+      () =>
+        (location.state as { targetAudience?: TargetAudiencePayload } | null)
+          ?.targetAudience ?? null,
+    );
   const { language } = useConsolePreferences(),
     t = (ka: string, en: string) => (language === "ka" ? ka : en);
   const [params, setParams] = useSearchParams(),
@@ -50,7 +58,7 @@ export default function Channels() {
   const [org, setOrg] = useState(""),
     [units, setUnits] = useState<{ id: string; name: string }[]>([]),
     [unitPage, setUnitPage] = useState(1),
-    [unitId, setUnitId] = useState("");
+    [unitId, setUnitId] = useState(() => targetAudience?.unitId ?? "");
   const [rows, setRows] = useState<Channel[]>([]),
     [total, setTotal] = useState(0),
     [page, setPage] = useState(1),
@@ -70,7 +78,8 @@ export default function Channels() {
     [activeSearch, setActiveSearch] = useState(""),
     [participants, setParticipants] = useState<ChannelParticipant[]>([]),
     [attachmentFile, setAttachmentFile] = useState<File | null>(null),
-    [previewUrl, setPreviewUrl] = useState<{ url: string; mediaType: string } | null>(null);
+    [previewUrl, setPreviewUrl] = useState<{ url: string; mediaType: string } | null>(null),
+    [openReactFor, setOpenReactFor] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ChannelWrite | null>(null),
     [pending, setPending] = useState<ChannelWrite | null>(null),
     [busy, setBusy] = useState(false),
@@ -398,13 +407,15 @@ export default function Channels() {
         setPending(null);
         setConfirm(null);
       }
-      serial.current++;
-      setThread(null);
-      setReports([]);
-      setReportTotal(0);
-      setRows([]);
-      setTotal(0);
-      setShowReports(false);
+      if (!status || status === 403 || status === 404) {
+        serial.current++;
+        setThread(null);
+        setReports([]);
+        setReportTotal(0);
+        setRows([]);
+        setTotal(0);
+        setShowReports(false);
+      }
       setError(failure(e));
     } finally {
       lock.current = false;
@@ -438,17 +449,16 @@ export default function Channels() {
     }
     void send(
       command("post", {
-        body,
+        body:
+          body.trim() ||
+          (attachmentFile?.type.startsWith("video/") ? "[Video]" : "[Photo]"),
         ...(reply ? { replyId: reply.id } : {}),
         ...(attachmentId ? { attachmentId } : {}),
       }),
     );
   }
 
-  async function openAttachmentPreview(
-    attachmentId: string,
-    mediaType: "image/png" | "application/pdf",
-  ) {
+  async function openAttachmentPreview(attachmentId: string, mediaType: string) {
     if (!channelsApi.downloadAttachment || !c) return;
     try {
       const blob = await channelsApi.downloadAttachment(org, c.id, attachmentId);
@@ -504,6 +514,11 @@ export default function Channels() {
           </Button>
         )}
       </header>
+      <TargetAudienceBanner
+        audience={targetAudience}
+        language={language === "ka" ? "ka" : "en"}
+        onDismiss={() => setTargetAudience(null)}
+      />
       <nav
         className="review-tabs"
         aria-label={t("არხების ხედები", "Channel views")}
@@ -524,17 +539,19 @@ export default function Channels() {
         ))}
       </nav>
       {org && (
-        <Button
-          variant="secondary"
-          disabled={dirty || showRestrictions}
-          onClick={() => {
-            setInboxRestrictionId("");
-            setRestrictionTarget(undefined);
-            setShowRestrictions(true);
-          }}
-        >
-          {t("შეზღუდვები და გასაჩივრება", "Restrictions and appeals")}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            disabled={dirty || showRestrictions}
+            onClick={() => {
+              setInboxRestrictionId("");
+              setRestrictionTarget(undefined);
+              setShowRestrictions(true);
+            }}
+          >
+            {t("შეზღუდვები და გასაჩივრება", "Restrictions and appeals")}
+          </Button>
+        </div>
       )}
       {showRestrictions && (
         <ChannelRestrictions
@@ -984,11 +1001,13 @@ export default function Channels() {
                       <Paperclip size={14} aria-hidden="true" />
                       {m.attachment.mediaType === "application/pdf"
                         ? `PDF · ${Math.max(1, Math.round(m.attachment.bytes / 1024))} KB`
-                        : `${t("სურათი", "Image")} · ${Math.max(1, Math.round(m.attachment.bytes / 1024))} KB`}
+                        : m.attachment.mediaType.startsWith("video/")
+                          ? `${t("ვიდეო", "Video")} · ${(m.attachment.bytes / (1024 * 1024)).toFixed(1)} MB`
+                          : `${t("სურათი", "Image")} · ${Math.max(1, Math.round(m.attachment.bytes / 1024))} KB`}
                     </Button>
                   </div>
                 )}
-                {!m.removed && (
+                {!m.removed && ((m.reactions?.length ?? 0) > 0 || (c.canPost && !c.archived && !c.postingRestriction)) && (
                   <div className="channel-reactions mt-2">
                     {(m.reactions ?? []).map((rx) => {
                       const meta = EMOJI_OPTIONS.find((e) => e.key === rx.emoji);
@@ -998,7 +1017,7 @@ export default function Channels() {
                           type="button"
                           className="channel-reaction-pill"
                           data-active={rx.mine}
-                          disabled={locked || c.archived || !!c.postingRestriction}
+                          disabled={locked || !c.canPost || c.archived || !!c.postingRestriction}
                           aria-label={meta ? t(meta.ka, meta.en) : rx.emoji}
                           onClick={() =>
                             void send(
@@ -1014,28 +1033,42 @@ export default function Channels() {
                         </button>
                       );
                     })}
-                    {!c.archived && !c.postingRestriction && (
+                    {c.canPost && !c.archived && !c.postingRestriction && (
                       <div className="channel-react-picker">
-                        {EMOJI_OPTIONS.map((opt) => (
-                          <button
-                            key={opt.key}
-                            type="button"
-                            className="channel-reaction-add"
-                            disabled={locked}
-                            title={t(opt.ka, opt.en)}
-                            aria-label={`${t(opt.ka, opt.en)} (#${m.seq})`}
-                            onClick={() =>
-                              void send(
-                                command("react", {
-                                  messageId: m.id,
-                                  emoji: opt.key,
-                                }),
-                              )
-                            }
-                          >
-                            {opt.icon}
-                          </button>
-                        ))}
+                        <button
+                          type="button"
+                          className="channel-reaction-add"
+                          disabled={locked}
+                          aria-expanded={openReactFor === m.id}
+                          aria-label={`${t("რეაქციის დამატება", "Add reaction")} (#${m.seq})`}
+                          onClick={() =>
+                            setOpenReactFor((curr) => (curr === m.id ? null : m.id))
+                          }
+                        >
+                          +
+                        </button>
+                        {openReactFor === m.id &&
+                          EMOJI_OPTIONS.map((opt) => (
+                            <button
+                              key={opt.key}
+                              type="button"
+                              className="channel-reaction-add"
+                              disabled={locked}
+                              title={t(opt.ka, opt.en)}
+                              aria-label={`${t(opt.ka, opt.en)} (#${m.seq})`}
+                              onClick={() => {
+                                setOpenReactFor(null);
+                                void send(
+                                  command("react", {
+                                    messageId: m.id,
+                                    emoji: opt.key,
+                                  }),
+                                );
+                              }}
+                            >
+                              {opt.icon}
+                            </button>
+                          ))}
                       </div>
                     )}
                   </div>
@@ -1091,7 +1124,7 @@ export default function Channels() {
                         {t("პასუხი", "Reply")}
                       </Button>
                     )}
-                    {m.mine ? (
+                    {!c.archived && (m.mine ? (
                       <Button
                         variant="ghost"
                         disabled={locked}
@@ -1116,7 +1149,7 @@ export default function Channels() {
                       >
                         {t("გასაჩივრება", "Report")}
                       </Button>
-                    )}
+                    ))}
                   </div>
                 )}
               </li>
@@ -1198,25 +1231,38 @@ export default function Channels() {
                     <span>
                       {attachmentFile
                         ? attachmentFile.name
-                        : t("ფაილის მიბმა (PNG/JPEG/PDF)", "Attach PNG/JPEG/PDF")}
+                        : t(
+                            "ფოტო, მოკლე ვიდეო ან PDF მიბმა",
+                            "Attach photo, short video, or PDF",
+                          )}
                     </span>
                     <input
                       type="file"
-                      accept=".png,.jpg,.jpeg,.pdf,image/png,image/jpeg,application/pdf"
+                      accept=".png,.jpg,.jpeg,.webp,.pdf,.mp4,.webm,image/png,image/jpeg,image/webp,application/pdf,video/mp4,video/webm"
                       className="sr-only"
                       onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (!file) return;
-                        if (
-                          !/\.(png|jpe?g|pdf)$/i.test(file.name) ||
-                          file.size < 1 ||
-                          file.size > 5 * 1024 * 1024
-                        ) {
+                        const isVideo =
+                          file.type.startsWith("video/") ||
+                          /\.(mp4|webm|mov)$/i.test(file.name);
+                        const isValidDoc =
+                          /\.(png|jpe?g|webp|pdf)$/i.test(file.name) ||
+                          ["image/png", "image/jpeg", "image/webp", "application/pdf"].includes(
+                            file.type,
+                          );
+                        const maxBytes = isVideo ? 25 * 1024 * 1024 : 5 * 1024 * 1024;
+                        if ((!isVideo && !isValidDoc) || file.size < 1 || file.size > maxBytes) {
                           setError(
-                            t(
-                              "აირჩიეთ PNG/JPEG ან PDF, მაქსიმუმ 5 MiB.",
-                              "Choose PNG/JPEG or PDF up to 5 MiB.",
-                            ),
+                            isVideo
+                              ? t(
+                                  "ვიდეო (MP4/WebM) უნდა იყოს მაქსიმუმ 25 MiB.",
+                                  "Video (MP4/WebM) must be at most 25 MiB.",
+                                )
+                              : t(
+                                  "აირჩიეთ PNG/JPEG/WebP ან PDF, მაქსიმუმ 5 MiB.",
+                                  "Choose PNG/JPEG/WebP or PDF up to 5 MiB.",
+                                ),
                           );
                           e.target.value = "";
                           return;
@@ -1239,7 +1285,7 @@ export default function Channels() {
                   )}
                 </div>
                 <div className="flex gap-3">
-                  <Button type="submit" disabled={!body.trim()}>
+                  <Button type="submit" disabled={!body.trim() && !attachmentFile}>
                     {t("გაგზავნა", "Send")}
                   </Button>
                   {(body || attachmentFile) && (
@@ -1398,7 +1444,15 @@ export default function Channels() {
                   download={
                     previewUrl.mediaType === "application/pdf"
                       ? "channel-attachment.pdf"
-                      : "channel-attachment.png"
+                      : previewUrl.mediaType === "video/mp4"
+                        ? "channel-attachment.mp4"
+                        : previewUrl.mediaType === "video/webm"
+                          ? "channel-attachment.webm"
+                          : previewUrl.mediaType === "image/webp"
+                            ? "channel-attachment.webp"
+                            : previewUrl.mediaType === "image/jpeg"
+                              ? "channel-attachment.jpg"
+                              : "channel-attachment.png"
                   }
                   className="workspace-primary-action"
                 >
@@ -1418,6 +1472,14 @@ export default function Channels() {
                 src={previewUrl.url}
                 title={t("PDF დოკუმენტი", "PDF attachment")}
                 className="w-full h-[70vh] border rounded"
+              />
+            ) : previewUrl.mediaType.startsWith("video/") ? (
+              <video
+                src={previewUrl.url}
+                controls
+                playsInline
+                preload="metadata"
+                className="max-h-[70vh] max-w-full mx-auto rounded bg-black"
               />
             ) : (
               <img

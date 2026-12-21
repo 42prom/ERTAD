@@ -86,7 +86,10 @@ export async function deliverSecurityMailBatch(send: Sender = sendSecurityMail) 
     });
   }
 }
-export function startSecurityMailWorker(onError: () => void) {
+export function startSecurityMailWorker(
+  onError: () => void,
+  options?: { unref?: boolean }
+) {
   let running: Promise<void> | null = null,
     stopped = false;
   const tick = () => {
@@ -98,7 +101,9 @@ export function startSecurityMailWorker(onError: () => void) {
       });
   };
   const timer = setInterval(tick, 15000);
-  timer.unref();
+  if (options?.unref !== false) {
+    timer.unref();
+  }
   return async () => {
     stopped = true;
     clearInterval(timer);

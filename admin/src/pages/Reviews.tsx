@@ -7,7 +7,9 @@ import Button from "../components/ui/Button";
 import Input from "../components/ui/Input";
 import Select from "../components/ui/Select";
 import { useConsolePreferences } from "../components/useConsolePreferences";
-import { authApi } from "../api/client";
+import { RequestsHubTabs } from "../components/ConsoleSectionTabs";
+import { StepUpTotpField } from "../components/StepUpTotpField";
+import { stepUpWithOptionalTotp } from "../components/stepUp";
 import { demoApi, type DemoPerson } from "../api/demo";
 import { membershipChangeLabel } from "../components/membershipChangeLabel";
 import PositionComparison from "../components/PositionComparison";
@@ -209,7 +211,8 @@ export default function Reviews() {
     [detailLoading, setDetailLoading] = useState(false);
   const [creating, setCreating] = useState(false),
     [busy, setBusy] = useState(false),
-    [password, setPassword] = useState("");
+    [password, setPassword] = useState(""),
+    [totpCode, setTotpCode] = useState("");
   const [position, setPosition] = useState(""),
     [target, setTarget] = useState(""),
     [reason, setReason] = useState(""),
@@ -229,7 +232,7 @@ export default function Reviews() {
   const detailTitle = useRef<HTMLHeadingElement>(null);
   const [clockNow, setClockNow] = useState(() => Date.now());
   useEffect(() => {
-    const timer = window.setInterval(() => setClockNow(Date.now()), 1000);
+    const timer = window.setInterval(() => setClockNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
   const [demoPeople, setDemoPeople] = useState<DemoPerson[] | null>(null);
@@ -287,6 +290,7 @@ export default function Reviews() {
     setDetailLoading(false);
     setDecisionReason("");
     setPassword("");
+    setTotpCode("");
     setConfirmed(false);
   };
   const [accessRevision, setAccessRevision] = useState(revision);
@@ -406,6 +410,7 @@ export default function Reviews() {
     setDetailLoading(true);
     setError("");
     setPassword("");
+    setTotpCode("");
     setDecisionReason("");
     setConfirmed(false);
     try {
@@ -427,8 +432,9 @@ export default function Reviews() {
     let submitted = false;
     try {
       if (demoPeople) await demoApi.stepUp();
-      else await authApi.stepUp(password);
+      else await stepUpWithOptionalTotp(password, totpCode);
       setPassword("");
+      setTotpCode("");
       submitted = true;
       if (submission.kind === "propose") {
         await reviewApi.propose(submission.data);
@@ -517,6 +523,7 @@ export default function Reviews() {
   const locked = busy || !!retry;
   return (
     <section className="review-page" aria-labelledby="reviews-title">
+      <RequestsHubTabs />
       <header>
         <h1 id="reviews-title">{t.title}</h1>
         <p>{t.intro}</p>
@@ -934,15 +941,23 @@ export default function Reviews() {
                 </label>
               </fieldset>
               {!demoPeople && (
-                <Input
-                  label={t.password}
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  value={password}
-                  disabled={busy}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
+                <>
+                  <Input
+                    label={t.password}
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    disabled={busy}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                  <StepUpTotpField
+                    id="reviews-decide-totp"
+                    value={totpCode}
+                    onChange={setTotpCode}
+                    disabled={busy}
+                  />
+                </>
               )}
               {retry && <p>{t.retained}</p>}
               <Button type="submit" disabled={busy || !confirmed}>
@@ -1045,15 +1060,23 @@ export default function Reviews() {
               />
             </fieldset>
             {!demoPeople && (
-              <Input
-                label={t.password}
-                type="password"
-                autoComplete="current-password"
-                required
-                value={password}
-                disabled={busy}
-                onChange={(e) => setPassword(e.target.value)}
-              />
+              <>
+                <Input
+                  label={t.password}
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  disabled={busy}
+                  onChange={(e) => setPassword(e.target.value)}
+                />
+                <StepUpTotpField
+                  id="reviews-propose-totp"
+                  value={totpCode}
+                  onChange={setTotpCode}
+                  disabled={busy}
+                />
+              </>
             )}
             {retry && <p>{t.retained}</p>}
             <div className="review-toolbar">
@@ -1067,6 +1090,7 @@ export default function Reviews() {
                 onClick={() => {
                   setCreating(false);
                   setPassword("");
+                  setTotpCode("");
                 }}
               >
                 {t.cancel}

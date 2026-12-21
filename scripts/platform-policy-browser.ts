@@ -20,7 +20,10 @@ export async function verifyPolicyBrowser(
   await new Promise((resolve) => setTimeout(resolve, 60000));
   await setConsoleAppearance(page, "en", "light");
   await page
-    .locator(".console-nav-item[href='/platform/policy']")
+    .locator(".console-nav-item[href='/platform/sessions']")
+    .click();
+  await page
+    .getByRole("button", { name: "Session policy", exact: true })
     .click();
   await expect(
     page.getByRole("heading", { name: "Web session policy", exact: true }),
@@ -41,10 +44,15 @@ export async function verifyPolicyBrowser(
   const context = await browser.newContext({
     viewport: { width: 1440, height: 1100 },
   });
+  await context.addInitScript(() =>
+    localStorage.setItem("ertad.console.language", "en"),
+  );
   const errors: string[] = [];
   await context.route("**/api/**", async (route) => {
     const url = new URL(route.request().url());
     if (!url.pathname.startsWith("/api/")) return route.continue();
+    if (url.pathname === "/api/v1/admin/stream")
+      return route.fulfill({ status: 204, body: "" });
     await route.fulfill({
       response: await route.fetch({
         url: endpoint + url.pathname + url.search,
@@ -104,7 +112,14 @@ export async function verifyPolicyBrowser(
       for (const theme of ["light", "dark"]) {
         await setConsoleAppearance(page, language, theme);
         await page
-          .locator(".console-nav-item[href='/platform/policy']")
+          .locator(".console-nav-item[href='/platform/sessions']")
+          .click();
+        await page
+          .getByRole("button", {
+            name:
+              language === "ka" ? "სესიების პოლიტიკა" : "Session policy",
+            exact: true,
+          })
           .click();
         await expect(
           page.getByText("600 " + (language === "ka" ? "წამი" : "seconds"), {
