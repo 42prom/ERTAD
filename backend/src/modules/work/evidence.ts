@@ -61,16 +61,17 @@ export function createEvidenceStore(
     credentials: { accessKeyId: env.S3_ACCESS_KEY, secretAccessKey: env.S3_SECRET_KEY },
   });
   const Bucket = 'ertad-attachments';
+  const timeoutMs = maxBytes > 5 * 1024 * 1024 ? 30000 : 5000;
   return {
     async put(Key, Body) {
       await client.send(
         new PutObjectCommand({ Bucket, Key, Body, ContentType: 'application/octet-stream' }),
-        { abortSignal: AbortSignal.timeout(5000) }
+        { abortSignal: AbortSignal.timeout(timeoutMs) }
       );
     },
     async get(Key) {
       const response = await client.send(new GetObjectCommand({ Bucket, Key }), {
-        abortSignal: AbortSignal.timeout(5000),
+        abortSignal: AbortSignal.timeout(timeoutMs),
       });
       if (!response.Body || !response.ContentLength || response.ContentLength > maxBytes)
         throw new Error('Evidence size mismatch');

@@ -85,6 +85,21 @@ class SecureStorageService {
   Future<void> saveGender(String value) =>
       _storage.write(key: _genderKey, value: value);
 
+  Future<String?> getMemberPhone(String memberNs) =>
+      _storage.read(key: 'profile_phone_$memberNs');
+  Future<void> saveMemberPhone(String memberNs, String value) =>
+      _storage.write(key: 'profile_phone_$memberNs', value: value);
+  Future<void> deleteMemberPhone(String memberNs) =>
+      _storage.delete(key: 'profile_phone_$memberNs');
+
+  Future<String?> getNotificationHandle(String memberNs, String channel) =>
+      _storage.read(key: 'notif_handle_${memberNs}_$channel');
+  Future<void> saveNotificationHandle(
+    String memberNs,
+    String channel,
+    String value,
+  ) => _storage.write(key: 'notif_handle_${memberNs}_$channel', value: value);
+
   // --- Bulk operations ---
 
   Future<void> clearAccountIdentity() async {
@@ -101,6 +116,15 @@ class SecureStorageService {
         await _storage.delete(key: key);
       } catch (_) {}
     }
+    try {
+      final all = await _storage.readAll();
+      for (final key in all.keys) {
+        if (key.startsWith('profile_phone_') ||
+            key.startsWith('notif_handle_')) {
+          await _storage.delete(key: key);
+        }
+      }
+    } catch (_) {}
   }
 
   Future<void> deleteAll() async {

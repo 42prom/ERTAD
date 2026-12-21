@@ -319,7 +319,10 @@ export async function dispatchPendingNotifications(
  * Starts a non-overlapping background notification dispatcher loop.
  * Returns an async stop() handle that waits for any in-flight batch on shutdown.
  */
-export function startNotificationDispatcher(intervalMs = 15000): () => Promise<void> {
+export function startNotificationDispatcher(
+  intervalMs = 15000,
+  options?: { unref?: boolean }
+): () => Promise<void> {
   let active = true;
   let inflight: Promise<DispatchSummary> | null = null;
 
@@ -332,7 +335,9 @@ export function startNotificationDispatcher(intervalMs = 15000): () => Promise<v
       });
   }, intervalMs);
 
-  timer.unref?.();
+  if (options?.unref !== false) {
+    timer.unref?.();
+  }
   return async () => {
     active = false;
     clearInterval(timer);

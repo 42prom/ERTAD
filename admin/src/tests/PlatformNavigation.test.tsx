@@ -74,19 +74,20 @@ it("keeps permitted technical deep links, hides unrelated tools and clears links
   const nav = within(
     screen.getByRole("navigation", { name: "Main navigation" }),
   );
-  expect(nav.getByRole("link", { name: "Network protection" })).toHaveAttribute(
+  expect(nav.getByRole("link", { name: "Biometrics & Network" })).toHaveAttribute(
     "aria-current",
     "page",
   );
-  expect(nav.queryByRole("link", { name: "Provider settings" })).toBeNull();
+  expect(nav.queryByRole("link", { name: "Integrations & Email" })).toBeNull();
+  expect(nav.queryByRole("link", { name: "Sessions & Access" })).toBeNull();
   expect(nav.queryByRole("link", { name: "Tasks" })).toBeNull();
-  fireEvent.click(nav.getByRole("link", { name: "System overview" }));
+  fireEvent.click(nav.getByRole("link", { name: "System & Audit" }));
   expect(router.state.location.pathname).toBe("/platform");
   vi.mocked(workspaceApi.bootstrap).mockRejectedValue({
     response: { status: 403 },
   });
   fireEvent(window, new Event("focus"));
   await screen.findByText("Could not check access. Refresh the page.");
-  expect(nav.queryByRole("link", { name: "Network protection" })).toBeNull();
+  expect(nav.queryByRole("link", { name: "Biometrics & Network" })).toBeNull();
   expect(screen.queryByText("Technical content")).toBeNull();
 });

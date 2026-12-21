@@ -11,8 +11,9 @@ import {
   type MembershipChange,
   type ReviewStatus,
 } from "../api/reviews";
-import { authApi } from "../api/client";
 import { demoApi } from "../api/demo";
+import { StepUpTotpField } from "./StepUpTotpField";
+import { stepUpWithOptionalTotp } from "./stepUp";
 import { apiErrorStatus } from "../api/errors";
 import { useAsyncResource } from "./useAsyncResource";
 import { useConsolePreferences } from "./useConsolePreferences";
@@ -41,7 +42,8 @@ export default function PositionRollout({
     [revision, setRevision] = useState(0);
   const [selected, setSelected] = useState<Record<string, number>>({}),
     [reason, setReason] = useState(""),
-    [password, setPassword] = useState("");
+    [password, setPassword] = useState(""),
+    [totpCode, setTotpCode] = useState("");
   const [confirmation, setConfirmation] = useState(""),
     [pending, setPending] = useState<MembershipChange[] | null>(null),
     [busy, setBusy] = useState(false),
@@ -148,7 +150,7 @@ export default function PositionRollout({
     let remaining = queue;
     try {
       if (demo) await demoApi.stepUp();
-      else await authApi.stepUp(password);
+      else await stepUpWithOptionalTotp(password, totpCode);
       while (remaining.length) {
         const item = remaining[0],
           response = await reviewApi.change(item);
@@ -162,6 +164,7 @@ export default function PositionRollout({
       }
       reset();
       setPassword("");
+      setTotpCode("");
       setRevision((v) => v + 1);
     } catch (e) {
       const status = apiErrorStatus(e);
@@ -406,14 +409,21 @@ export default function PositionRollout({
                 )}
               </label>
               {!demo && (
-                <Input
-                  label={t("პაროლი", "Password")}
-                  type="password"
-                  autoComplete="current-password"
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
+                <>
+                  <Input
+                    label={t("პაროლი", "Password")}
+                    type="password"
+                    autoComplete="current-password"
+                    required
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                  <StepUpTotpField
+                    id="position-rollout-totp"
+                    value={totpCode}
+                    onChange={setTotpCode}
+                  />
+                </>
               )}
               <Button
                 type="submit"

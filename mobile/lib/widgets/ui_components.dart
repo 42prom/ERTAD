@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../core/theme/ertad_theme.dart';
+
 class ERTADErrorDialog extends StatelessWidget {
   final String title;
   final String message;
@@ -30,7 +32,7 @@ class ERTADErrorDialog extends StatelessWidget {
     String? secondaryButtonText,
     VoidCallback? onSecondary,
   }) {
-    showDialog(
+    showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (ctx) => ERTADErrorDialog(
@@ -47,89 +49,84 @@ class ERTADErrorDialog extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final p = context.ertad;
 
-    return AlertDialog(
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(28)),
-      backgroundColor: cs.surface.withValues(alpha: 0.95),
-      surfaceTintColor: Colors.transparent,
-      title: Column(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: Colors.red.withValues(alpha: 0.1),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, color: Colors.redAccent, size: 48),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 22),
-          ),
-        ],
+    return Dialog(
+      backgroundColor: p.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(24),
+        side: BorderSide(color: p.hairline),
       ),
-      content: Text(
-        message,
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          color: cs.onSurface.withValues(alpha: 0.8),
-          fontSize: 15,
-        ),
-      ),
-      actions: [
-        Column(
-          children: [
-            // Primary button
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 48,
-                    vertical: 14,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(16),
-                  ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 380),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 24, 22, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: p.danger.withValues(alpha: 0.14),
+                  shape: BoxShape.circle,
                 ),
-                onPressed: () {
-                  Navigator.pop(context);
-                  onConfirm?.call();
-                },
-                child: Text(buttonText),
+                child: Icon(icon, color: p.danger, size: 30),
               ),
-            ),
-            // Secondary button (e.g., "Go Back")
-            if (secondaryButtonText != null) ...[
+              const SizedBox(height: 16),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
               const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: Theme.of(
+                  context,
+                ).textTheme.bodyMedium?.copyWith(color: p.muted),
+              ),
+              const SizedBox(height: 20),
               SizedBox(
                 width: double.infinity,
-                child: TextButton(
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 48,
-                      vertical: 14,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.primary,
+                    foregroundColor: p.onPrimary,
+                    minimumSize: const Size(0, 48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
                     ),
                   ),
                   onPressed: () {
                     Navigator.pop(context);
-                    onSecondary?.call();
+                    onConfirm?.call();
                   },
-                  child: Text(
-                    secondaryButtonText!,
-                    style: TextStyle(color: Colors.grey.shade400),
-                  ),
+                  child: Text(buttonText),
                 ),
               ),
+              if (secondaryButtonText != null) ...[
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: TextButton(
+                    style: TextButton.styleFrom(minimumSize: const Size(0, 44)),
+                    onPressed: () {
+                      Navigator.pop(context);
+                      onSecondary?.call();
+                    },
+                    child: Text(
+                      secondaryButtonText!,
+                      style: TextStyle(color: p.muted),
+                    ),
+                  ),
+                ),
+              ],
             ],
-            const SizedBox(height: 8),
-          ],
+          ),
         ),
-      ],
+      ),
     );
   }
 }

@@ -11,6 +11,7 @@ import { collectiveApi, type CollectiveWrite } from "../api/collective";
 import { apiErrorStatus } from "../api/errors";
 import { useAsyncResource } from "../components/useAsyncResource";
 import { useConsolePreferences } from "../components/useConsolePreferences";
+import { MembersHubTabs } from "../components/ConsoleSectionTabs";
 import Card from "../components/ui/Card";
 import Button from "../components/ui/Button";
 import Select from "../components/ui/Select";
@@ -175,6 +176,7 @@ export default function Invitations() {
   }
   return (
     <div className="review-page">
+      <MembersHubTabs />
       <h1 className="text-2xl font-bold">
         {t("ვებმოწვევები", "Web invitations")}
       </h1>

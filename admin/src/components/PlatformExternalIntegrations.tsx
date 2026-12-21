@@ -86,6 +86,13 @@ export default function PlatformExternalIntegrations({
   canApprove,
   refreshRevision = 0,
 }: Props) {
+  let currentUserId: string | null = null;
+  try {
+    const raw = sessionStorage.getItem("admin_user");
+    currentUserId = raw ? ((JSON.parse(raw) as { id?: string })?.id ?? null) : null;
+  } catch {
+    currentUserId = null;
+  }
   const { language } = useConsolePreferences();
   const t = (ka: string, en: string) => (language === "ka" ? ka : en);
 
@@ -413,7 +420,7 @@ export default function PlatformExternalIntegrations({
                 </p>
                 <p className="text-sm text-[var(--muted)]">{p.reason}</p>
               </div>
-              {canApprove && (
+              {canApprove && (!currentUserId || p.proposerId !== currentUserId) && (
                 <div className="flex gap-2">
                   <Button
                     disabled={busy}

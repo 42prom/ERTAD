@@ -10,7 +10,8 @@ import {
   type MailValues,
   type MailProposal,
 } from "../api/mailPolicy";
-import { authApi } from "../api/client";
+import { StepUpTotpField } from "./StepUpTotpField";
+import { stepUpWithOptionalTotp } from "./stepUp";
 import type { PolicyReviewInput, ProviderReason } from "../api/platform";
 import { useAsyncResource } from "./useAsyncResource";
 import { useConsolePreferences } from "./useConsolePreferences";
@@ -51,7 +52,8 @@ export default function PlatformMail({
     senderEmail: "",
   });
   const [secret, setSecret] = useState(""),
-    [password, setPassword] = useState("");
+    [password, setPassword] = useState(""),
+    [totpCode, setTotpCode] = useState("");
   const [reason, setReason] = useState<ProviderReason>("provider_change");
   const [busy, setBusy] = useState(false),
     [notice, setNotice] = useState(""),
@@ -85,6 +87,7 @@ export default function PlatformMail({
       setSelection(null);
       setSecret("");
       setPassword("");
+      setTotpCode("");
     }
   }
   function open(next: Selection) {
@@ -94,6 +97,7 @@ export default function PlatformMail({
     setValues(next.kind === "review" ? next.item : resource.data.current);
     setSecret("");
     setPassword("");
+    setTotpCode("");
     setNotice("");
     setDiagnosticContext(null);
     setError("");
@@ -209,8 +213,9 @@ export default function PlatformMail({
     setNotice("");
     let started = false;
     try {
-      await authApi.stepUp(password);
+      await stepUpWithOptionalTotp(password, totpCode);
       setPassword("");
+      setTotpCode("");
       started = true;
       if (selection.kind === "new") {
         const { provider, mode, senderName, senderEmail } = values;
@@ -795,6 +800,12 @@ export default function PlatformMail({
               value={password}
               disabled={busy}
               onChange={(e) => setPassword(e.target.value)}
+            />
+            <StepUpTotpField
+              id="platform-mail-totp"
+              value={totpCode}
+              onChange={setTotpCode}
+              disabled={busy}
             />
             {validationHint && (
               <p role="alert" className="text-sm text-[var(--danger)]">

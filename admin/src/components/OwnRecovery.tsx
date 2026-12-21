@@ -6,7 +6,8 @@ import {
   type FormEvent,
 } from "react";
 import { accountApi } from "../api/account";
-import { authApi } from "../api/client";
+import { StepUpTotpField } from "./StepUpTotpField";
+import { stepUpWithOptionalTotp } from "./stepUp";
 import { useAsyncResource } from "./useAsyncResource";
 import { useConsolePreferences } from "./useConsolePreferences";
 import Card from "./ui/Card";
@@ -21,6 +22,7 @@ export default function OwnRecovery() {
   const resource = useAsyncResource(String(revision), load);
   const [selected, setSelected] = useState<string | null>(null);
   const [password, setPassword] = useState("");
+  const [totpCode, setTotpCode] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -53,8 +55,9 @@ export default function OwnRecovery() {
     setNotice("");
     let started = false;
     try {
-      await authApi.stepUp(password);
+      await stepUpWithOptionalTotp(password, totpCode);
       setPassword("");
+      setTotpCode("");
       started = true;
       await accountApi.cancelRecovery(selected);
       setNotice(
@@ -77,6 +80,7 @@ export default function OwnRecovery() {
       );
     } finally {
       setPassword("");
+      setTotpCode("");
       setConfirmed(false);
       setSelected(null);
       resource.clear();
@@ -184,6 +188,12 @@ export default function OwnRecovery() {
             onChange={(e) => setPassword(e.target.value)}
             disabled={busy}
           />
+          <StepUpTotpField
+            id="own-recovery-totp"
+            value={totpCode}
+            onChange={setTotpCode}
+            disabled={busy}
+          />
           <label className="flex gap-2 items-start">
             <input
               type="checkbox"
@@ -207,6 +217,7 @@ export default function OwnRecovery() {
               onClick={() => {
                 setSelected(null);
                 setPassword("");
+                setTotpCode("");
                 setConfirmed(false);
               }}
             >

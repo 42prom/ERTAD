@@ -43,6 +43,7 @@ class LivenessScreen extends StatefulWidget {
     this.m4LegalName,
     this.m4DateOfBirth,
     this.reauthOnly = false,
+    this.popResultOnReauth = false,
   });
 
   final VerificationPolicy policy;
@@ -60,6 +61,7 @@ class LivenessScreen extends StatefulWidget {
   final String? m4LegalName;
   final String? m4DateOfBirth;
   final bool reauthOnly;
+  final bool popResultOnReauth;
 
   @override
   State<LivenessScreen> createState() => _LivenessScreenState();
@@ -340,10 +342,14 @@ class _LivenessScreenState extends State<LivenessScreen>
         container
             .read(ertadFeedbackProvider.notifier)
             .showSuccess('მოწყობილობა დადასტურდა 3-წამიანი სელფით$pct!');
-        Navigator.of(
-          context,
-          rootNavigator: true,
-        ).popUntil((route) => route.isFirst);
+        if (widget.popResultOnReauth) {
+          Navigator.of(context).pop<bool>(true);
+        } else {
+          Navigator.of(
+            context,
+            rootNavigator: true,
+          ).popUntil((route) => route.isFirst);
+        }
         return;
       }
       final chal = await api.requestAttestationChallenge(platform);

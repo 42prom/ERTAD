@@ -4,28 +4,67 @@ import { retryDeadlockedTransaction } from '../../db/client';
 import { decryptSensitiveValue } from '../../services/secretEncryption';
 import { SecurityService } from '../../services/security';
 import { requireAdmin } from '../../middleware/auth';
+import { requireAdminCsrf } from '../../middleware/adminAuthorization';
 import type { AdminSessionIdentity } from '../../services/adminSession';
 import { ReviewError } from '../governance/reviews';
 
 const uuid = z.string().uuid();
 const page = z.coerce.number().int().min(1).max(1000).default(1);
+const pageSize = z.coerce.number().int().min(1).max(100).default(25);
+const tri = z.enum(['all', 'yes', 'no']).default('all');
+const emptyToUndefined = (value: unknown) =>
+  value === '' || value === null || value === undefined ? undefined : value;
 const org = z.object({ organizationId: uuid });
+const filterFields = {
+  unitId: uuid.optional(),
+  search: z.string().trim().max(120).default(''),
+  role: z.string().trim().max(120).default(''),
+  status: z
+    .enum(['all', 'active', 'suspended', 'ended', 'expired', 'scheduled', 'inactive'])
+    .default('active'),
+  verification: z.enum(['all', 'verified', 'unverified']).default('all'),
+  matchMode: z.enum(['all', 'any']).default('all'),
+  sodCsca: tri,
+  hasDevice: tri,
+  hasGoogle: tri,
+  hasWebAccount: tri,
+  hasPhone: tri,
+  regionCode: z.string().trim().regex(/^$|^GE-[A-Z0-9-]{2,30}$/).default(''),
+  minPoints: z.preprocess(emptyToUndefined, z.coerce.number().finite().optional()),
+  maxPoints: z.preprocess(emptyToUndefined, z.coerce.number().finite().optional()),
+  minVerifiedTasks: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(0).max(1_000_000).optional()
+  ),
+  minVotes: z.preprocess(
+    emptyToUndefined,
+    z.coerce.number().int().min(0).max(1_000_000).optional()
+  ),
+  joinedAfter: z.string().trim().regex(/^$|^\d{4}-\d{2}-\d{2}$/).default(''),
+  joinedBefore: z.string().trim().regex(/^$|^\d{4}-\d{2}-\d{2}$/).default(''),
+  sortBy: z
+    .enum(['name', 'points', 'verification', 'devices', 'joined', 'tasks', 'votes'])
+    .default('name'),
+  sortDir: z.enum(['asc', 'desc']).default('asc'),
+};
 const schemas = {
   contexts: z.object({}).strict(),
   units: org.extend({ page, search: z.string().trim().max(120).default('') }).strict(),
-  list: org
+  list: org.extend({ page, pageSize, ...filterFields }).strict(),
+  export: org.extend(filterFields).strict(),
+  detail: org.extend({ memberId: uuid, unitId: uuid.optional(), page }).strict(),
+  segments_list: org.strict(),
+  segment_save: org
     .extend({
-      page,
-      unitId: uuid.optional(),
-      search: z.string().trim().max(120).default(''),
-      role: z.string().trim().max(120).default(''),
-      status: z
-        .enum(['all', 'active', 'suspended', 'ended', 'expired', 'scheduled', 'inactive'])
-        .default('active'),
-      verification: z.enum(['all', 'verified', 'unverified']).default('all'),
+      segmentId: uuid.optional(),
+      name: z.string().trim().min(1).max(80),
+      definition: z.record(z.string(), z.unknown()).refine(
+        (v) => Buffer.byteLength(JSON.stringify(v), 'utf8') <= 8192,
+        'Segment definition too large'
+      ),
     })
     .strict(),
-  detail: org.extend({ memberId: uuid, unitId: uuid.optional(), page }).strict(),
+  segment_delete: org.extend({ segmentId: uuid }).strict(),
 };
 export async function memberDirectoryCommand(
   session: Pick<AdminSessionIdentity, 'sessionId' | 'sessionTokenHash'>,
@@ -49,12 +88,17 @@ export async function memberDirectoryCommand(
         (await client.query('SELECT ertad.member_directory_command($1,$2,$3,$4,$5) result', params))
           .rows[0].result;
       const first = await read();
-      await SecurityService.logAuditEventInTransaction(
-        client,
-        'MEMBER_DIRECTORY_READ',
-        first.audit
-      );
-      const data = (await read()).data;
+      const auditEvent =
+        operation === 'segment_save'
+          ? 'MEMBER_SEGMENT_SAVED'
+          : operation === 'segment_delete'
+            ? 'MEMBER_SEGMENT_DELETED'
+            : 'MEMBER_DIRECTORY_READ';
+      await SecurityService.logAuditEventInTransaction(client, auditEvent, first.audit);
+      const data =
+        operation === 'segment_save' || operation === 'segment_delete'
+          ? first.data
+          : (await read()).data;
       if (
         operation === 'detail' &&
         data &&
@@ -163,7 +207,19 @@ export async function memberDirectoryCommand(
                 };
               })
             : [];
-          if (portraitDataUrl || docs.some((d) => d.portraitDataUrl)) {
+          let hasDisclosedPii = Boolean(
+            portraitDataUrl ||
+              docs.some(
+                (d) =>
+                  d.portraitDataUrl ||
+                  d.selfieDataUrl ||
+                  d.legalName ||
+                  d.personalNumber ||
+                  d.documentNumber ||
+                  d.dateOfBirth
+              )
+          );
+          if (hasDisclosedPii) {
             await SecurityService.logAuditEventInTransaction(client, 'MEMBER_PORTRAIT_VIEWED', {
               organizationId: args.organizationId,
               targetMemberId: args.memberId,
@@ -205,6 +261,17 @@ export async function memberDirectoryCommand(
           if (typeof profile.phoneCipher === 'string' && profile.phoneCipher.length > 0) {
             try {
               fullPhone = decryptSensitiveValue(profile.phoneCipher) || null;
+              if (fullPhone) {
+                await SecurityService.logAuditEventInTransaction(
+                  client,
+                  'MEMBER_IDENTITY_DISCLOSED',
+                  {
+                    organizationId: args.organizationId,
+                    targetMemberId: args.memberId,
+                    field: 'phoneNumber',
+                  }
+                );
+              }
             } catch {
               fullPhone = null;
             }
@@ -226,7 +293,7 @@ export async function memberDirectoryCommand(
 export function createMemberDirectoryRouter(): Router {
   const router = Router();
   router.use(requireAdmin);
-  for (const operation of Object.keys(schemas) as (keyof typeof schemas)[])
+  for (const operation of ['contexts', 'units', 'list', 'export', 'detail'] as const)
     router.get('/' + operation, async (req, res, next) => {
       try {
         res
@@ -236,5 +303,36 @@ export function createMemberDirectoryRouter(): Router {
         next(error);
       }
     });
+  router.get('/segments', async (req, res, next) => {
+    try {
+      res
+        .set('Cache-Control', 'no-store')
+        .json(await memberDirectoryCommand(req.adminSession!, 'segments_list', req.query));
+    } catch (error) {
+      next(error);
+    }
+  });
+  router.post('/segments', requireAdminCsrf, async (req, res, next) => {
+    try {
+      res
+        .set('Cache-Control', 'no-store')
+        .json(await memberDirectoryCommand(req.adminSession!, 'segment_save', req.body));
+    } catch (error) {
+      next(error);
+    }
+  });
+  router.delete('/segments/:segmentId', requireAdminCsrf, async (req, res, next) => {
+    try {
+      const organizationId = req.query.organizationId ?? req.body?.organizationId;
+      res.set('Cache-Control', 'no-store').json(
+        await memberDirectoryCommand(req.adminSession!, 'segment_delete', {
+          organizationId,
+          segmentId: req.params.segmentId,
+        })
+      );
+    } catch (error) {
+      next(error);
+    }
+  });
   return router;
 }

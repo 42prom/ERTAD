@@ -2,11 +2,14 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../config/app_config.dart';
+import '../../models/verification_models.dart';
+import '../../screens/enrollment/liveness_screen.dart';
 import '../network/mobile_api_client.dart';
 import '../shell/shell_l10n.dart';
 import '../theme/ertad_theme.dart';
@@ -159,6 +162,14 @@ class ErtadErrorMapper {
               : 'Additional verification is required to proceed.',
           diagnosticCode: 'ERT-428-${error.code}',
           requiresStepUp: true,
+        );
+      }
+      if (code == 429 || error.code == 'RATE_LIMITED') {
+        return MappedMobileError(
+          message: georgian
+              ? 'ძალიან ბევრი მცდელობა — გთხოვთ სცადოთ 1 წუთში.'
+              : 'Too many attempts — please try again in a minute.',
+          diagnosticCode: 'ERT-429-${error.code}',
         );
       }
       if (code != null && code >= 500) {
@@ -346,10 +357,13 @@ class _FeedbackToastCard extends StatelessWidget {
                         },
                         child: Text(item.actionLabel!),
                       ),
-                    IconButton(
-                      tooltip: shellTr(context, 'close', fallback: 'Close'),
-                      icon: Icon(Icons.close_rounded, size: 18, color: p.muted),
-                      onPressed: onDismiss,
+                    Semantics(
+                      button: true,
+                      label: shellTr(context, 'close', fallback: 'Close'),
+                      child: IconButton(
+                        icon: Icon(Icons.close_rounded, size: 18, color: p.muted),
+                        onPressed: onDismiss,
+                      ),
                     ),
                   ],
                 ),
@@ -444,8 +458,22 @@ Future<T> runWithStepUpConfirmation<T>(
       icon: Icons.verified_user_outlined,
     );
     if (!ok || !context.mounted) throw const ErtadCancelledException();
-    if (AppConfig.devWorkspace) {
+    if (AppConfig.devWorkspace && !kReleaseMode) {
       await api.devStepUp();
+    } else {
+      final passed = await Navigator.of(context, rootNavigator: true).push<bool>(
+        MaterialPageRoute<bool>(
+          builder: (_) => LivenessScreen(
+            policy: VerificationPolicy.defaultFirstParty(),
+            enrollmentSessionId: 'm4-reauth',
+            docPortraitBase64: '',
+            m4Mode: true,
+            reauthOnly: true,
+            popResultOnReauth: true,
+          ),
+        ),
+      );
+      if (passed != true) throw const ErtadCancelledException();
     }
     return await run(key);
   }

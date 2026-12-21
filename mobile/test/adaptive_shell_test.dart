@@ -159,12 +159,12 @@ void main() {
         );
 
         // Starts at center Home tab
-        expect(find.text('კონტრიბუციის ქულები (ხილულ სკოპში)'), findsNothing);
+        expect(find.text('დაგროვილი ქულები'), findsNothing);
 
         // Switch via icons-only dock keys: Status -> Messages -> Tasks -> Polls -> Home
         await tester.tap(find.byKey(const Key('dock_tab_0')));
         await tester.pumpAndSettle();
-        expect(find.text('კონტრიბუციის ქულები (ხილულ სკოპში)'), findsOneWidget);
+        expect(find.text('დაგროვილი ქულები'), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('dock_tab_1')));
         await tester.pumpAndSettle();
@@ -175,14 +175,14 @@ void main() {
         await tester.tap(find.byKey(const Key('dock_tab_3')));
         await tester.pumpAndSettle();
         expect(find.text('ახალი'), findsAtLeastNWidgets(1));
-        expect(find.text('მიმდინარე'), findsAtLeastNWidgets(1));
-        expect(find.text('დასრულებული'), findsAtLeastNWidgets(1));
+        expect(find.text('ჩემი'), findsAtLeastNWidgets(1));
+        expect(find.text('არქივი'), findsAtLeastNWidgets(1));
 
         await tester.tap(find.byKey(const Key('dock_tab_4')));
         await tester.pumpAndSettle();
         expect(find.text('ახალი'), findsAtLeastNWidgets(1));
         expect(find.text('მიმდინარე'), findsAtLeastNWidgets(1));
-        expect(find.text('დასრულებული'), findsAtLeastNWidgets(1));
+        expect(find.text('არქივი'), findsAtLeastNWidgets(1));
 
         await tester.tap(find.byKey(const Key('dock_tab_2')));
         await tester.pumpAndSettle();
@@ -191,7 +191,7 @@ void main() {
         await tester.tap(
           find.descendant(
             of: find.byType(AdaptiveHeader),
-            matching: find.byIcon(Icons.tune_rounded),
+            matching: find.byIcon(Icons.settings_outlined),
           ),
         );
         await tester.pumpAndSettle();
@@ -216,8 +216,8 @@ void main() {
         await tester.tap(optInTile);
         await tester.pumpAndSettle();
 
-        // Confirm privacy change in the confirmation AlertDialog
-        expect(find.byType(AlertDialog), findsOneWidget);
+        // Confirm privacy change in the unified confirmation sheet
+        expect(find.byType(BottomSheet), findsNWidgets(2));
         await tester.tap(find.text('დადასტურება'));
         await tester.pumpAndSettle();
 
@@ -336,7 +336,7 @@ void main() {
           of: find.byType(TasksTabScreen),
           matching: find.byType(ErtadCategoryBar),
         );
-        for (final cat in ['ახალი', 'მიმდინარე', 'დასრულებული']) {
+        for (final cat in ['ახალი', 'ჩემი', 'არქივი']) {
           final target = find.descendant(
             of: tasksBar,
             matching: find.text(cat),
@@ -361,7 +361,7 @@ void main() {
         );
         final historyPill = find.descendant(
           of: pollsBar,
-          matching: find.text('დასრულებული'),
+          matching: find.text('არქივი'),
         );
         expect(historyPill, findsOneWidget);
         await tester.ensureVisible(historyPill);
@@ -555,7 +555,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byType(AdaptiveHeader),
-            matching: find.byIcon(Icons.tune_rounded),
+            matching: find.byIcon(Icons.settings_outlined),
           ),
           findsOneWidget,
         );

@@ -4,36 +4,20 @@ import Login from './pages/Login';
 import { ADMIN_AUTH_EXPIRED_EVENT, authApi } from './api/client';
 
 const Layout = lazy(() => import('./components/Layout'));
-const SettingsLayout = lazy(() => import('./components/SettingsLayout'));
-const DraftedPolls = lazy(() => import('./pages/DraftedPolls'));
-const ActivePolls = lazy(() => import('./pages/ActivePolls'));
-const VotingHistory = lazy(() => import('./pages/VotingHistory'));
-const SettingsRegions = lazy(() => import('./pages/SettingsRegions'));
-const SettingsVerificationProviders = lazy(() => import('./pages/SettingsVerificationProviders'));
-const SettingsSecurity = lazy(() => import('./pages/SettingsSecurity'));
-const SettingsNotifications = lazy(() => import('./pages/SettingsNotifications'));
-const SettingsGeoBlocking = lazy(() => import('./pages/SettingsGeoBlocking'));
-const Dashboard = lazy(() => import('./pages/Workspace'));
-const SecurityLogs = lazy(() => import('./pages/SecurityLogs'));
-const PollDetails = lazy(() => import('./pages/PollDetails'));
-const Insights = lazy(() => import('./pages/Insights'));
-const Profiles = lazy(() => import('./pages/Profiles'));
+const Workspace = lazy(() => import('./pages/Workspace'));
 const Members = lazy(() => import('./pages/Members'));
 const Positions = lazy(() => import('./pages/Positions'));
 const Platform = lazy(() => import('./pages/Platform'));
-const MessagesList = lazy(() => import('./pages/MessagesList'));
+const Feed = lazy(() => import('./pages/Feed'));
 const Channels = lazy(() => import('./pages/Channels'));
-const MessageEditor = lazy(() => import('./pages/MessageEditor'));
-const Tickets = lazy(() => import('./pages/Tickets'));
-const TicketDetail = lazy(() => import('./pages/TicketDetail'));
-const ShieldDashboard = lazy(() => import('./pages/ShieldDashboard'));
-const AdminUsers = lazy(() => import('./pages/AdminUsers'));
 const AccountSecurity = lazy(() => import('./pages/AccountSecurity'));
 const Invitations = lazy(() => import('./pages/Invitations'));
 const VerifyEmail = lazy(() => import('./pages/VerifyEmail'));
 const ConfirmEmailChange = lazy(() => import('./pages/ConfirmEmailChange'));
 const ActivateAccount = lazy(() => import('./pages/ActivateAccount'));
 const RecoverAccount = lazy(() => import('./pages/RecoverAccount'));
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
+const AccountDeletion = lazy(() => import('./pages/AccountDeletion'));
 const Reviews = lazy(() => import('./pages/Reviews'));
 const Units = lazy(() => import('./pages/Units'));
 const Tasks = lazy(() => import('./pages/Tasks'));
@@ -106,6 +90,8 @@ const GUEST_PUBLIC_ROUTES = new Set([
   '/recover',
   '/verify-email',
   '/verify-email-change',
+  '/privacy',
+  '/account-deletion',
 ]);
 
 let inFlightMePromise: Promise<void> | null = null;
@@ -173,6 +159,8 @@ function App() {
             <Route path="/recover" element={<RecoverAccount />} />
             <Route path="/verify-email" element={<VerifyEmail />} />
             <Route path="/verify-email-change" element={<ConfirmEmailChange />} />
+            <Route path="/privacy" element={<PrivacyPolicy />} />
+            <Route path="/account-deletion" element={<AccountDeletion />} />
 
             {/* Protected admin routes */}
             <Route
@@ -184,7 +172,7 @@ function App() {
               }
             >
               <Route index element={<Navigate to="/dashboard" replace />} />
-              <Route path="dashboard" element={<Dashboard />} />
+              <Route path="dashboard" element={<Workspace />} />
               <Route path="reviews" element={<Reviews />} />
               <Route path="units" element={<Units />} />
               <Route path="members" element={<Members />} />
@@ -196,34 +184,29 @@ function App() {
               <Route path="inbox" element={<InboxPage />} />
               <Route path="contribution" element={<Contribution />} />
               <Route path="decisions" element={<Decisions />} />
-              <Route path="create-poll" element={<Navigate to="/decisions?create=1" replace />} />
-              <Route path="drafts" element={<DraftedPolls />} />
-              <Route path="active" element={<ActivePolls />} />
-              <Route path="polls/:id" element={<PollDetails />} />
-              <Route path="polls/:id/edit" element={<Navigate to="/decisions?view=draft" replace />} />
-              <Route path="history" element={<VotingHistory />} />
-              <Route path="insights" element={<Insights />} />
-              <Route path="profiles" element={<Profiles />} />
-              <Route path="messages" element={<MessagesList />} />
+              <Route path="feed" element={<Feed />} />
               <Route path="channels" element={<Channels />} />
-              <Route path="messages/create" element={<MessageEditor />} />
-              <Route path="messages/:id/edit" element={<MessageEditor />} />
-              <Route path="logs" element={<SecurityLogs />} />
-              <Route path="shield" element={<ShieldDashboard />} />
-              <Route path="admin-users" element={<AdminUsers />} />
               <Route path="account" element={<AccountSecurity />} />
               <Route path="invitations" element={<Invitations />} />
-              <Route path="tickets" element={<Tickets />} />
-              <Route path="tickets/:id" element={<TicketDetail />} />
 
-              <Route path="settings" element={<SettingsLayout />}>
-                <Route index element={<Navigate to="/settings/security" replace />} />
-                <Route path="regions" element={<SettingsRegions />} />
-                <Route path="verification-providers" element={<SettingsVerificationProviders />} />
-                <Route path="security" element={<SettingsSecurity />} />
-                <Route path="notifications" element={<SettingsNotifications />} />
-                <Route path="geo-blocking" element={<SettingsGeoBlocking />} />
-              </Route>
+              {/* Clean redirects for legacy retired routes */}
+              <Route path="create-poll" element={<Navigate to="/decisions?create=1" replace />} />
+              <Route path="drafts" element={<Navigate to="/decisions?view=draft" replace />} />
+              <Route path="polls/:id/edit" element={<Navigate to="/decisions?view=draft" replace />} />
+              <Route path="active" element={<Navigate to="/decisions" replace />} />
+              <Route path="polls/:id" element={<Navigate to="/decisions" replace />} />
+              <Route path="history" element={<Navigate to="/decisions?view=closed" replace />} />
+              <Route path="messages" element={<Navigate to="/channels" replace />} />
+              <Route path="messages/create" element={<Navigate to="/channels" replace />} />
+              <Route path="messages/:id/edit" element={<Navigate to="/channels" replace />} />
+              <Route path="tickets" element={<Navigate to="/inbox" replace />} />
+              <Route path="tickets/:id" element={<Navigate to="/inbox" replace />} />
+              <Route path="insights" element={<Navigate to="/members" replace />} />
+              <Route path="profiles" element={<Navigate to="/members" replace />} />
+              <Route path="logs" element={<Navigate to="/platform" replace />} />
+              <Route path="shield" element={<Navigate to="/platform" replace />} />
+              <Route path="admin-users" element={<Navigate to="/platform" replace />} />
+              <Route path="settings/*" element={<Navigate to="/platform" replace />} />
             </Route>
 
             {/* fallback */}

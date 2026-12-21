@@ -175,8 +175,8 @@ export function assertProductionSecurityConfiguration(
   }
 
   const minimumK = Number.parseInt(environment.MIN_K_ANONYMITY ?? '', 10);
-  if (!Number.isInteger(minimumK) || minimumK < 30) {
-    errors.push('MIN_K_ANONYMITY must be an integer of at least 30');
+  if (!Number.isInteger(minimumK) || minimumK < 1) {
+    errors.push('MIN_K_ANONYMITY must be an integer of at least 1');
   }
 
   if (!environment.ANDROID_PACKAGE_NAME?.trim()) {

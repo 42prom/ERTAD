@@ -1087,4 +1087,48 @@ void main() {
       expect(api.submittedAdmissions.first['unitId'], 'group-a');
     },
   );
+
+  test(
+    'Early-closed or cancelled poll with future endAt reports isClosed=true',
+    () {
+      final futureEnd = DateTime.now()
+          .toUtc()
+          .add(const Duration(days: 3))
+          .toIso8601String();
+      final openPoll = Poll(
+        id: 'p-open',
+        title: 'Open',
+        type: 'poll',
+        options: const [],
+        tags: const [],
+        endAt: futureEnd,
+        participationStatus: 'open',
+      );
+      final closedEarly = Poll(
+        id: 'p-closed',
+        title: 'Closed early',
+        type: 'poll',
+        options: const [],
+        tags: const [],
+        endAt: futureEnd,
+        participationStatus: 'closed',
+      );
+      final cancelledEarly = Poll(
+        id: 'p-cancelled',
+        title: 'Cancelled',
+        type: 'poll',
+        options: const [],
+        tags: const [],
+        endAt: futureEnd,
+        participationStatus: 'cancelled',
+      );
+
+      expect(openPoll.isClosed, isFalse);
+      expect(openPoll.isActive, isTrue);
+      expect(closedEarly.isClosed, isTrue);
+      expect(closedEarly.isActive, isFalse);
+      expect(cancelledEarly.isClosed, isTrue);
+      expect(cancelledEarly.isActive, isFalse);
+    },
+  );
 }

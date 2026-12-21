@@ -11,17 +11,15 @@ import {
   LayoutDashboard,
   Users,
   ListTodo,
-  BadgeCheck,
   Award,
-  UserCheck,
   ChevronRight,
   LogOut,
   Menu,
   X,
   Bell,
   Vote,
-  CalendarDays,
   MessageSquare,
+  Newspaper,
   Shield,
   Search,
 } from "lucide-react";
@@ -41,7 +39,8 @@ import { type UnitContext } from "../api/units";
 import { type DecisionContext } from "../api/decisions";
 import { type WorkContext } from "../api/work";
 import { inboxApi, type InboxSummary } from "../api/inbox";
-import { platformSections, platformPath } from "./platformSections";
+import { platformHubs, platformSections, platformPath } from "./platformSections";
+import { type ConsoleLayoutContext } from "./ConsoleSectionTabs";
 import { type PlatformAccess } from "../api/platform";
 import { workspaceApi, type WorkspaceSummary } from "../api/workspace";
 import { useRealtimeStream, type RealtimeSignal } from "../api/realtime";
@@ -75,6 +74,10 @@ export default function Layout({ onLogout }: { onLogout?: () => void }) {
   const [platformAccess, setPlatformAccess] = useState<PlatformAccess | null>(
     null,
   );
+  const platformAccessRef = useRef<PlatformAccess | null>(null);
+  useEffect(() => {
+    platformAccessRef.current = platformAccess;
+  }, [platformAccess]);
   const [reviewCount, setReviewCount] = useState<number | null>(null);
   const [inboxState, setInboxState] = useState<{
     access: PlatformAccess;
@@ -150,8 +153,13 @@ export default function Layout({ onLogout }: { onLogout?: () => void }) {
       if (!technical.technicalAccount) {
         setInboxState({ access: technical, summary: data.inbox, error: false });
       }
-    } catch {
+    } catch (err) {
       if (!mountedRef.current || current !== bootstrapSequence.current) return;
+      const status = (err as { response?: { status?: number } })?.response?.status;
+      if (platformAccessRef.current && (!status || status >= 500)) {
+        setReviewError(true);
+        return;
+      }
       setPlatformAccess(null);
       setInvitationContexts([]);
       setUnitContexts([]);
@@ -383,8 +391,9 @@ export default function Layout({ onLogout }: { onLogout?: () => void }) {
             contribution: language === "ka" ? "კონტრიბუცია" : "Contribution",
             reviews: language === "ka" ? "მოთხოვნები" : "Requests",
             inbox: language === "ka" ? "შემოსული მოთხოვნები" : "Inbox",
+            feed: language === "ka" ? "სამოქალაქო ფიდი" : "Civic Feed",
             channels: language === "ka" ? "ჯგუფის არხები" : "Group channels",
-            decisions: language === "ka" ? "პულები" : "Polls",
+            decisions: language === "ka" ? "კენჭისყრები" : "Polls",
             units:
               language === "ka" ? "ჯგუფები და რეგიონები" : "Groups and regions",
           } as Record<string, string>
@@ -396,153 +405,136 @@ export default function Layout({ onLogout }: { onLogout?: () => void }) {
 
   const breadcrumbs = getBreadcrumbs();
 
-  type NavGroupKey =
-    | "home"
-    | "org"
-    | "activity"
-    | "comms"
-    | "tech_integrations"
-    | "tech_security"
-    | "tech_monitoring";
-
-  const techGroupFor = (key: string): NavGroupKey =>
-    key === "integrations" || key === "email"
-      ? "tech_integrations"
-      : key === "verification" ||
-          key === "network" ||
-          key === "limits" ||
-          key === "providers" ||
-          key === "policy"
-        ? "tech_security"
-        : "tech_monitoring";
+  type NavGroupKey = "home" | "org" | "activity" | "comms" | "tech";
 
   const groupLabels: Record<NavGroupKey, string> = {
     home: language === "ka" ? "მთავარი" : "Overview",
     org: language === "ka" ? "ორგანიზაცია" : "Organization",
-    activity: language === "ka" ? "აქტივობა" : "Engagement",
-    comms: language === "ka" ? "კომუნიკაცია და დამტკიცება" : "Comms & Approvals",
-    tech_integrations:
-      language === "ka" ? "ინტეგრაციები და ელფოსტა" : "Integrations & Email",
-    tech_security:
-      language === "ka" ? "ბიომეტრია და დაცვა" : "Biometrics & Protection",
-    tech_monitoring:
-      language === "ka" ? "მონიტორინგი და აუდიტი" : "Monitoring & Audit",
+    activity: language === "ka" ? "აქტივობა" : "Operations",
+    comms: language === "ka" ? "კომუნიკაცია" : "Communication",
+    tech: language === "ka" ? "პლატფორმა" : "Platform",
   };
 
-  const navItems: Array<{
+  const hasInboxTab =
+    !platformAccess?.technicalAccount &&
+    (!!inboxSummary?.contexts.length || inboxError);
+  const requestsTarget = hasInboxTab
+    ? "/inbox"
+    : reviewCount !== null
+      ? "/reviews"
+      : "/approvals";
+  const requestsBadge =
+    (inboxSummary?.unread ?? 0) + (reviewCount ?? 0);
+
+  const hubItems = platformAccess?.technicalAccount
+    ? platformHubs
+        .map((hub) => {
+          const permittedSections = platformSections.filter(
+            (s) =>
+              s.hub === hub.key &&
+              platformAccess.permissions.includes(s.permission),
+          );
+          if (!permittedSections.length) return null;
+          return {
+            path: platformPath(permittedSections[0].key),
+            label: language === "ka" ? hub.ka : hub.en,
+            icon: Shield,
+            visible: true,
+            group: "tech" as NavGroupKey,
+            matchPaths: permittedSections.map((s) => platformPath(s.key)),
+            badge: 0,
+          };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null)
+    : [];
+
+  type NavItem = {
     path: string;
     label: string;
     icon: typeof LayoutDashboard;
     visible: boolean;
     group: NavGroupKey;
-  }> = [
-    {
-      path: "/dashboard",
-      label: language === "ka" ? "სამუშაო სივრცე" : "Workspace",
-      icon: LayoutDashboard,
-      visible: !platformAccess?.technicalAccount,
-      group: "home" as NavGroupKey,
-    },
-    {
-      path: "/members",
-      label: language === "ka" ? "წევრები" : "Members",
-      icon: Users,
-      visible: !!memberContexts.length,
-      group: "org" as NavGroupKey,
-    },
-    {
-      path: "/units",
-      label: language === "ka" ? "ჯგუფები და რეგიონები" : "Groups and regions",
-      icon: Users,
-      visible: !!unitContexts.length,
-      group: "org" as NavGroupKey,
-    },
-    {
-      path: "/positions",
-      label:
-        language === "ka" ? "პოზიციები და უფლებები" : "Positions and permissions",
-      icon: BadgeCheck,
-      visible: !!positionContexts.length,
-      group: "org" as NavGroupKey,
-    },
-    {
-      path: "/invitations",
-      label: language === "ka" ? "ვებმოწვევები" : "Web invitations",
-      icon: Users,
-      visible: invitationContexts.length > 0,
-      group: "org" as NavGroupKey,
-    },
-    ...platformSections.map((section) => ({
-      path: platformPath(section.key),
-      label: language === "ka" ? section.ka : section.en,
-      icon: Shield,
-      visible:
-        !!platformAccess?.technicalAccount &&
-        platformAccess.permissions.includes(section.permission),
-      group: techGroupFor(section.key),
-    })),
-    {
-      path: "/tasks",
-      label: language === "ka" ? "დავალებები" : "Tasks",
-      icon: ListTodo,
-      visible: !!workContexts.length,
-      group: "activity" as NavGroupKey,
-    },
-    {
-      path: "/events",
-      label: language === "ka" ? "ღონისძიებები" : "Events",
-      icon: CalendarDays,
-      visible: !!workContexts.length,
-      group: "activity" as NavGroupKey,
-    },
-    {
-      path: "/decisions",
-      label: language === "ka" ? "პულები" : "Polls",
-      icon: Vote,
-      visible: !!decisionContexts.length,
-      group: "activity" as NavGroupKey,
-    },
-    {
-      path: "/contribution",
-      label: language === "ka" ? "კონტრიბუცია" : "Contribution",
-      icon: Award,
-      visible: !!pointContexts.length,
-      group: "activity" as NavGroupKey,
-    },
-    {
-      path: "/channels",
-      label: language === "ka" ? "ჯგუფის არხები" : "Group channels",
-      icon: MessageSquare,
-      visible: !!channelContexts.length,
-      group: "comms" as NavGroupKey,
-    },
-    {
-      path: "/inbox",
-      label: language === "ka" ? "შემოსული მოთხოვნები" : "Inbox",
-      icon: Bell,
-      visible:
-        !platformAccess?.technicalAccount &&
-        (!!inboxSummary?.contexts.length || inboxError),
-      group: "comms" as NavGroupKey,
-    },
-    {
-      path: "/reviews",
-      label: language === "ka" ? "მოთხოვნები" : "Requests",
-      icon: UserCheck,
-      visible: reviewCount !== null,
-      group: "comms" as NavGroupKey,
-    },
-    {
-      path: "/approvals",
-      label: language === "ka" ? "დამტკიცებები" : "Approvals",
-      icon: BadgeCheck,
-      visible: !!collectiveContexts.length,
-      group: "comms" as NavGroupKey,
-    },
-  ].filter((item) => item.visible);
+    matchPaths?: string[];
+    badge?: number;
+  };
+
+  const navItems: NavItem[] = (
+    [
+      {
+        path: "/dashboard",
+        label: language === "ka" ? "სამუშაო სივრცე" : "Workspace",
+        icon: LayoutDashboard,
+        visible: !platformAccess?.technicalAccount,
+        group: "home" as NavGroupKey,
+      },
+      {
+        path: memberContexts.length ? "/members" : "/invitations",
+        label: language === "ka" ? "წევრები" : "Members",
+        icon: Users,
+        visible: !!memberContexts.length || invitationContexts.length > 0,
+        group: "org" as NavGroupKey,
+        matchPaths: ["/members", "/invitations"],
+      },
+      {
+        path: unitContexts.length ? "/units" : "/positions",
+        label: language === "ka" ? "ჯგუფები" : "Groups",
+        icon: Users,
+        visible: !!unitContexts.length || !!positionContexts.length,
+        group: "org" as NavGroupKey,
+        matchPaths: ["/units", "/positions"],
+      },
+      ...hubItems,
+      {
+        path: "/tasks",
+        label: language === "ka" ? "დავალებები" : "Tasks & Events",
+        icon: ListTodo,
+        visible: !!workContexts.length,
+        group: "activity" as NavGroupKey,
+        matchPaths: ["/tasks", "/events"],
+      },
+      {
+        path: "/decisions",
+        label: language === "ka" ? "კენჭისყრები" : "Polls",
+        icon: Vote,
+        visible: !!decisionContexts.length,
+        group: "activity" as NavGroupKey,
+      },
+      {
+        path: "/contribution",
+        label: language === "ka" ? "ქულები" : "Contribution",
+        icon: Award,
+        visible: !!pointContexts.length,
+        group: "activity" as NavGroupKey,
+      },
+      {
+        path: "/feed",
+        label: language === "ka" ? "სამოქალაქო ფიდი" : "Civic Feed",
+        icon: Newspaper,
+        visible: !!channelContexts.length,
+        group: "comms" as NavGroupKey,
+      },
+      {
+        path: "/channels",
+        label: language === "ka" ? "არხები" : "Channels",
+        icon: MessageSquare,
+        visible: !!channelContexts.length,
+        group: "comms" as NavGroupKey,
+      },
+      {
+        path: requestsTarget,
+        label: language === "ka" ? "მოთხოვნები" : "Requests",
+        icon: Bell,
+        visible:
+          hasInboxTab || reviewCount !== null || !!collectiveContexts.length,
+        group: "comms" as NavGroupKey,
+        matchPaths: ["/inbox", "/reviews", "/approvals"],
+        badge: requestsBadge > 0 ? requestsBadge : 0,
+      },
+    ] satisfies NavItem[]
+  ).filter((item) => item.visible);
 
   const navGroupOrder: NavGroupKey[] = platformAccess?.technicalAccount
-    ? ["tech_integrations", "tech_security", "tech_monitoring"]
+    ? ["tech"]
     : ["home", "org", "activity", "comms"];
   const groupedNav = navGroupOrder
     .map((key) => ({
@@ -552,17 +544,78 @@ export default function Layout({ onLogout }: { onLogout?: () => void }) {
     }))
     .filter((g) => g.items.length > 0);
 
-  const paletteItems: CommandPaletteNavItem[] = navItems.map((item) => ({
-    path: item.path,
-    label: item.label,
-    group: platformAccess?.technicalAccount
-      ? language === "ka"
-        ? "პლატფორმა"
-        : "Platform"
-      : language === "ka"
-        ? "მოდული"
-        : "Module",
-  }));
+  const paletteItems: CommandPaletteNavItem[] = platformAccess?.technicalAccount
+    ? platformSections
+        .filter((s) => platformAccess.permissions.includes(s.permission))
+        .map((s) => ({
+          path: platformPath(s.key),
+          label: language === "ka" ? s.ka : s.en,
+          group: language === "ka" ? "პლატფორმა" : "Platform",
+        }))
+    : (() => {
+        const modGroup = language === "ka" ? "მოდული" : "Module";
+        const extra: CommandPaletteNavItem[] = [
+          ...(workContexts.length > 0
+            ? [
+                {
+                  path: "/events",
+                  label: language === "ka" ? "ღონისძიებები" : "Events",
+                  group: modGroup,
+                },
+              ]
+            : []),
+          ...(positionContexts.length > 0
+            ? [
+                {
+                  path: "/positions",
+                  label: language === "ka" ? "პოზიციები" : "Positions",
+                  group: modGroup,
+                },
+              ]
+            : []),
+          ...(invitationContexts.length > 0
+            ? [
+                {
+                  path: "/invitations",
+                  label: language === "ka" ? "მოწვევები" : "Invitations",
+                  group: modGroup,
+                },
+              ]
+            : []),
+          ...(reviewCount !== null
+            ? [
+                {
+                  path: "/reviews",
+                  label: language === "ka" ? "განხილვები" : "Reviews",
+                  group: modGroup,
+                },
+              ]
+            : []),
+          ...(collectiveContexts.length > 0
+            ? [
+                {
+                  path: "/approvals",
+                  label: language === "ka" ? "დამტკიცებები" : "Approvals",
+                  group: modGroup,
+                },
+              ]
+            : []),
+        ];
+        const merged = [
+          ...navItems.map((item) => ({
+            path: item.path,
+            label: item.label,
+            group: modGroup,
+          })),
+          ...extra,
+        ];
+        const seen = new Set<string>();
+        return merged.filter((item) => {
+          if (seen.has(item.path)) return false;
+          seen.add(item.path);
+          return true;
+        });
+      })();
 
   const resolvedTheme: "light" | "dark" =
     theme === "dark"
@@ -605,34 +658,27 @@ export default function Layout({ onLogout }: { onLogout?: () => void }) {
           {groupedNav.map((group) => (
             <div key={group.key} className="mb-3 last:mb-0">
               <p className="console-nav-caption">{group.title}</p>
-              {group.items.map(({ path, label, icon: Icon }) => (
-                <Link
-                  key={path}
-                  to={path}
-                  className="console-nav-item"
-                  aria-current={location.pathname === path ? "page" : undefined}
-                >
-                  <Icon size={18} aria-hidden="true" />
-                  <span>{label}</span>
-                  {path === "/inbox" && !!inboxSummary?.unread && (
-                    <span className="console-count" aria-hidden="true">
-                      {inboxSummary.unread}
-                    </span>
-                  )}
-                  {path === "/reviews" && !!reviewCount && (
-                    <span
-                      className="console-count"
-                      aria-label={
-                        language === "ka"
-                          ? "დასადასტურებელი დანიშვნები"
-                          : "Pending appointments"
-                      }
-                    >
-                      {reviewCount}
-                    </span>
-                  )}
-                </Link>
-              ))}
+              {group.items.map(({ path, label, icon: Icon, matchPaths, badge }) => {
+                const isActive = matchPaths
+                  ? matchPaths.includes(location.pathname)
+                  : location.pathname === path;
+                return (
+                  <Link
+                    key={path}
+                    to={path}
+                    className="console-nav-item"
+                    aria-current={isActive ? "page" : undefined}
+                  >
+                    <Icon size={18} aria-hidden="true" />
+                    <span>{label}</span>
+                    {!!badge && (
+                      <span className="console-count" aria-hidden="true">
+                        {badge}
+                      </span>
+                    )}
+                  </Link>
+                );
+              })}
             </div>
           ))}
         </nav>
@@ -806,16 +852,24 @@ export default function Layout({ onLogout }: { onLogout?: () => void }) {
             <Navigate to="/dashboard" replace />
           ) : (
             <Outlet
-              context={{
-                workContexts,
-                reviewContexts,
-                reviewCount,
-                reviewError,
-                unitContexts,
-                decisionContexts,
-                workspaceSummary,
-                inboxSummary,
-              }}
+              context={
+                {
+                  platformAccess,
+                  workContexts,
+                  reviewContexts,
+                  reviewCount,
+                  reviewError,
+                  unitContexts,
+                  decisionContexts,
+                  workspaceSummary,
+                  inboxSummary: inboxSummary ?? null,
+                  inboxError,
+                  invitationContexts,
+                  positionContexts,
+                  collectiveContexts,
+                  channelContexts,
+                } satisfies ConsoleLayoutContext
+              }
             />
           )}
         </main>

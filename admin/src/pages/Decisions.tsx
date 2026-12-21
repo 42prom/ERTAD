@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { useSearchParams } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import { Plus, ArrowLeft, Clock, Users, CheckCircle, Download } from "lucide-react";
 import {
   BarChart,
@@ -19,7 +19,10 @@ import { SurveyResponse, SurveyResults } from "../components/SurveyFields";
 import { validSurveyAnswers } from "../components/surveyModel";
 import { useConsolePreferences } from "../components/useConsolePreferences";
 import { useInboxTarget } from "../components/useInboxTarget";
-import { authApi } from "../api/client";
+import TargetAudienceBanner from "../components/TargetAudienceBanner";
+import type { TargetAudiencePayload } from "../components/memberAudience";
+import { StepUpTotpField } from "../components/StepUpTotpField";
+import { stepUpWithOptionalTotp } from "../components/stepUp";
 import { demoApi } from "../api/demo";
 import {
   decisionApi,
@@ -35,6 +38,13 @@ export default function Decisions() {
   const { language } = useConsolePreferences();
   const ka = language === "ka";
   const t = (ge: string, en: string) => (ka ? ge : en);
+  const location = useLocation();
+  const [targetAudience, setTargetAudience] =
+    useState<TargetAudiencePayload | null>(
+      () =>
+        (location.state as { targetAudience?: TargetAudiencePayload } | null)
+          ?.targetAudience ?? null,
+    );
   const [params, setParams] = useSearchParams();
   const view = ["draft", "scheduled", "closed", "cancelled"].includes(
     params.get("view") ?? "",
@@ -87,6 +97,7 @@ export default function Decisions() {
   const [answers, setAnswers] = useState<SurveyAnswers>({});
   const [demo, setDemo] = useState(false);
   const [password, setPassword] = useState("");
+  const [totpCode, setTotpCode] = useState("");
   const [choice, setChoice] = useState("");
   const [confirmed, setConfirmed] = useState(false);
   const [pending, setPending] = useState<DecisionWrite | null>(null);
@@ -107,7 +118,7 @@ export default function Decisions() {
       ? t("წვდომა არ გაქვს ან უფლება გაუქმდა.", "Access denied or revoked.")
       : status === 409
         ? t(
-            "პული შეიცვალა, ვადა ამოიწურა ან მოქმედება უკვე შესრულდა. განაახლე დეტალები.",
+            "კენჭისყრა შეიცვალა, ვადა ამოიწურა ან მოქმედება უკვე შესრულდა. განაახლე დეტალები.",
             "The poll changed, expired or the action was already completed. Refresh its details.",
           )
         : status === 400
@@ -285,6 +296,7 @@ export default function Decisions() {
     setAnswers({});
     setConfirmed(false);
     setPassword("");
+    setTotpCode("");
     setNomineeLabel("");
     setWithdrawReason("");
   }
@@ -292,7 +304,15 @@ export default function Decisions() {
   function create(row?: Decision, kind: DecisionKind = "poll") {
     setEditId(row?.id ?? "");
     setVersion(row?.version ?? 1);
-    const next = newComposerDraft(row, audiences[0]?.id ?? "");
+    const defaultUnitId =
+      targetAudience?.unitId &&
+      audiences.some((a) => a.id === targetAudience.unitId)
+        ? targetAudience.unitId
+        : (audiences[0]?.id ?? "");
+    const next = newComposerDraft(row, defaultUnitId);
+    if (!row && targetAudience?.unitId && defaultUnitId === targetAudience.unitId) {
+      next.includedUnitIds = [targetAudience.unitId];
+    }
     if (!row) {
       next.kind = kind;
       next.options =
@@ -345,8 +365,9 @@ export default function Decisions() {
     setNotice("");
     try {
       if (demo) await demoApi.stepUp();
-      else await authApi.stepUp(password);
+      else await stepUpWithOptionalTotp(password, totpCode);
       setPassword("");
+      setTotpCode("");
       const votedTitle = detail?.title ?? "";
       const result = await decisionApi.write(input);
       setPending(null);
@@ -494,17 +515,15 @@ export default function Decisions() {
       });
   };
 
-  const [handledCreate, setHandledCreate] = useState(false);
   const wantsCreate = params.get("create") === "1";
-  if (wantsCreate && audiences.length && !editing && !handledCreate) {
-    setHandledCreate(true);
-    create();
-  }
-  if (!wantsCreate && handledCreate) setHandledCreate(false);
   useEffect(() => {
-    if (wantsCreate && handledCreate)
+    if (!wantsCreate || !audiences.length || editing) return;
+    const timer = window.setTimeout(() => {
+      create();
       setParams({ view: "draft" }, { replace: true });
-  }, [wantsCreate, handledCreate, setParams]);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [wantsCreate, audiences.length, editing]);
 
   const kindLabel = (kind: string | undefined) =>
     kind === "survey"
@@ -513,7 +532,7 @@ export default function Decisions() {
         ? t("რეფერენდუმი", "Referendum")
         : kind === "election"
           ? t("არჩევნები", "Election")
-          : t("პული", "Poll");
+          : t("კენჭისყრა", "Poll");
 
   const optionLabel = (label: string) => {
     if (detail?.kind !== "referendum") return label;
@@ -537,7 +556,7 @@ export default function Decisions() {
     <section className="review-page decisions-page">
       <header className="decision-page-header">
         <div>
-          <h1>{t("პულები", "Polls")}</h1>
+          <h1>{t("კენჭისყრები", "Polls")}</h1>
           <p>
             {t(
               "შექმენი გამოკითხვა, შეარჩიე აუდიტორია და მიიღე გადაწყვეტილების საფუძველი.",
@@ -608,6 +627,11 @@ export default function Decisions() {
           </div>
         )}
       </header>
+      <TargetAudienceBanner
+        audience={targetAudience}
+        language={ka ? "ka" : "en"}
+        onDismiss={() => setTargetAudience(null)}
+      />
       {error && (
         <div role="alert">
           {error}{" "}
@@ -656,7 +680,7 @@ export default function Decisions() {
         <Card>
           <p>
             {t(
-              "ამ ანგარიშს პულებზე წვდომა არ აქვს.",
+              "ამ ანგარიშს კენჭისყრებზე წვდომა არ აქვს.",
               "This account has no poll access.",
             )}
           </p>
@@ -669,7 +693,7 @@ export default function Decisions() {
         <>
           <nav
             className="review-tabs"
-            aria-label={t("პულების ხედები", "Poll views")}
+            aria-label={t("კენჭისყრების ხედები", "Poll views")}
           >
             {["open", "scheduled", "draft", "closed", "cancelled"].map((v) => (
               <Button
@@ -688,7 +712,7 @@ export default function Decisions() {
             ))}
           </nav>
           <Input
-            label={t("პულის ძებნა", "Search polls")}
+            label={t("კენჭისყრის ძებნა", "Search polls")}
             value={search}
             maxLength={80}
             disabled={locked}
@@ -697,7 +721,7 @@ export default function Decisions() {
           {data && !loading && (
             <>
               <p className="decision-count">
-                {t("პულების რაოდენობა", "Matching polls")}: {data.total}
+                {t("კენჭისყრების რაოდენობა", "Matching polls")}: {data.total}
               </p>
               <div className="decision-grid">
                 {data.items.map((row) => (
@@ -736,17 +760,17 @@ export default function Decisions() {
                       onClick={() => void open(row.id)}
                       aria-label={`${t("გახსნა", "Open")}: ${row.title}`}
                     >
-                      {t("პულის გახსნა", "Open poll")}
+                      {t("კენჭისყრის გახსნა", "Open poll")}
                     </Button>
                   </Card>
                 ))}
               </div>
               {!data.items.length && (
                 <Card>
-                  <h2>{t("პულები ჯერ არ არის", "No polls in this view")}</h2>
+                  <h2>{t("კენჭისყრები ჯერ არ არის", "No polls in this view")}</h2>
                   <p>
                     {t(
-                      "შეცვალე ძებნა ან შექმენი ახალი პული.",
+                      "შეცვალე ძებნა ან შექმენი ახალი კენჭისყრა.",
                       "Change your search or create a poll.",
                     )}
                   </p>
@@ -778,7 +802,7 @@ export default function Decisions() {
           <h2 ref={formTitle} tabIndex={-1}>
             {editId
               ? t("დრაფტის რედაქტირება", "Edit draft")
-              : t("ახალი პული", "New poll")}
+              : t("ახალი კენჭისყრა", "New poll")}
           </h2>
           <DecisionComposer
             draft={draft}
@@ -791,6 +815,8 @@ export default function Decisions() {
             demo={demo}
             password={password}
             onPassword={setPassword}
+            totpCode={totpCode}
+            onTotpCode={setTotpCode}
             onSubmit={save}
             onCancel={() => {
               if (
@@ -873,11 +899,11 @@ export default function Decisions() {
           <p className="decision-privacy">
             {detail.privacy === "anonymous"
               ? t(
-                  "ანონიმური პული — ბიულეტენი განცალკევებულია ანგარიშისგან და არ იბმება მომხმარებელზე.",
+                  "ანონიმური კენჭისყრა — ბიულეტენი განცალკევებულია ანგარიშისგან და არ იბმება მომხმარებელზე.",
                   "Anonymous poll — ballot choices are unlinkable and stored separately from member receipts.",
                 )
               : t(
-                  "არანონიმური პული — პასუხი ანგარიშთან დაკავშირებულად ინახება.",
+                  "არანონიმური კენჭისყრა — პასუხი ანგარიშთან დაკავშირებულად ინახება.",
                   "Named poll — responses are stored with the account.",
                 )}
           </p>
@@ -1075,12 +1101,12 @@ export default function Decisions() {
             <p>
               {detail.status === "cancelled"
                 ? t(
-                    "გაუქმებულ პულზე შედეგები არ ქვეყნდება.",
+                    "გაუქმებულ კენჭისყრაზე შედეგები არ ქვეყნდება.",
                     "Cancelled polls do not publish results.",
                   )
                 : detail.status === "scheduled"
                   ? t(
-                      "პული გამოქვეყნებულია და გაიხსნება დაგეგმილ დროს.",
+                      "კენჭისყრა გამოქვეყნებულია და გაიხსნება დაგეგმილ დროს.",
                       "This poll is scheduled and will open for participation at the scheduled start time.",
                     )
                   : t(
@@ -1184,19 +1210,27 @@ export default function Decisions() {
                   onChange={(e) => setConfirmed(e.target.checked)}
                 />
                 {t(
-                  "გავეცანი პულის პირობებს და ვადას; ვადასტურებ არჩეულ მოქმედებას.",
+                  "გავეცანი კენჭისყრის პირობებს და ვადას; ვადასტურებ არჩეულ მოქმედებას.",
                   "I reviewed the poll rules and deadline and confirm the selected action.",
                 )}
               </label>
               {!demo && (
-                <Input
-                  label={t("პაროლი", "Password")}
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  disabled={busy}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
+                <>
+                  <Input
+                    label={t("პაროლი", "Password")}
+                    type="password"
+                    autoComplete="current-password"
+                    value={password}
+                    disabled={busy}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                  <StepUpTotpField
+                    id="decisions-detail-totp"
+                    value={totpCode}
+                    onChange={setTotpCode}
+                    disabled={busy}
+                  />
+                </>
               )}
               <div className="review-toolbar">
                 {detail.status === "draft" && detail.canManage && (
@@ -1235,7 +1269,7 @@ export default function Decisions() {
                         if (
                           window.confirm(
                             t(
-                              "გააუქმო პული? ხმის მიცემა შეწყდება და შედეგები არ გამოქვეყნდება.",
+                              "გააუქმო კენჭისყრა? ხმის მიცემა შეწყდება და შედეგები არ გამოქვეყნდება.",
                               "Cancel this poll? Voting will stop and results will not be published.",
                             ),
                           )
@@ -1243,7 +1277,7 @@ export default function Decisions() {
                           transition("cancel");
                       }}
                     >
-                      {t("პულის გაუქმება", "Cancel poll")}
+                      {t("კენჭისყრის გაუქმება", "Cancel poll")}
                     </Button>
                   )}
                 {detail.canVote && (
@@ -1276,12 +1310,19 @@ export default function Decisions() {
             )}
           </p>
           {!demo && (
-            <Input
-              label={t("პაროლი ხელახალი ცდისთვის", "Password for retry")}
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
+            <>
+              <Input
+                label={t("პაროლი ხელახალი ცდისთვის", "Password for retry")}
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <StepUpTotpField
+                id="decisions-retry-totp"
+                value={totpCode}
+                onChange={setTotpCode}
+              />
+            </>
           )}
           <Button onClick={() => void send(pending)}>
             {t("იმავე მოქმედების ხელახალი ცდა", "Retry same action")}

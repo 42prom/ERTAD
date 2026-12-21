@@ -390,10 +390,14 @@ class _EventDetailScreenState extends ConsumerState<EventDetailScreen> {
                                         ),
                                       ),
                               ),
-                            if (_event['canManage'] == true ||
-                                ref
-                                    .watch(shellSessionProvider)
-                                    .isGroupManager) ...[
+                            if (_event['canManage'] == true &&
+                                (!ref
+                                        .watch(shellSessionProvider)
+                                        .isLiveConnected ||
+                                    ref
+                                            .watch(shellSessionProvider)
+                                            .m4AssuranceLevel ==
+                                        'biometric_verified')) ...[
                               const SizedBox(height: 16),
                               ErtadSurfaceCard(
                                 child: Column(

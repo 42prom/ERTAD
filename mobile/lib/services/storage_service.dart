@@ -15,6 +15,7 @@ class StorageService {
   static const String _birthDateKey = 'birth_date';
   static const String _genderKey = 'gender';
   static const String _regionsKey = 'region_codes';
+  static const String _memberRegionKeyPrefix = 'member_region_';
   // Activity key is now user-specific - see _getActivityKey()
   static const String _activityKeyPrefix = 'activity_items_';
 
@@ -165,6 +166,44 @@ class StorageService {
     await prefs.setStringList(_regionsKey, regionCodes);
   }
 
+  Future<String?> getMemberPhone(String memberNs) =>
+      _secure.getMemberPhone(memberNs);
+
+  Future<void> saveMemberPhone(String memberNs, String phone) =>
+      _secure.saveMemberPhone(memberNs, phone);
+
+  Future<void> deleteMemberPhone(String memberNs) =>
+      _secure.deleteMemberPhone(memberNs);
+
+  Future<String?> getNotificationHandle(String memberNs, String channel) =>
+      _secure.getNotificationHandle(memberNs, channel);
+
+  Future<void> saveNotificationHandle(
+    String memberNs,
+    String channel,
+    String handle,
+  ) => _secure.saveNotificationHandle(memberNs, channel, handle);
+
+  Future<String?> getMemberRegionCode(String memberNs) async {
+    final prefs = await SharedPreferences.getInstance();
+    final scoped = prefs.getString('$_memberRegionKeyPrefix$memberNs')?.trim();
+    if (scoped != null && scoped.isNotEmpty) return scoped;
+    final legacy = prefs.getStringList(_regionsKey) ?? const [];
+    return legacy.isNotEmpty ? legacy.first.trim() : null;
+  }
+
+  Future<void> saveMemberRegionCode(String memberNs, String code) async {
+    final prefs = await SharedPreferences.getInstance();
+    final clean = code.trim();
+    if (clean.isEmpty) {
+      await prefs.remove('$_memberRegionKeyPrefix$memberNs');
+      await prefs.remove(_regionsKey);
+    } else {
+      await prefs.setString('$_memberRegionKeyPrefix$memberNs', clean);
+      await prefs.setStringList(_regionsKey, <String>[clean]);
+    }
+  }
+
   Future<String> getDisplayName() async {
     final firstName = await getFirstName();
     final lastName = await getLastName();
@@ -259,7 +298,8 @@ class StorageService {
         await prefs.remove(key);
       }
       for (final key in prefs.getKeys().toList()) {
-        if (key.startsWith(_activityKeyPrefix)) {
+        if (key.startsWith(_activityKeyPrefix) ||
+            key.startsWith(_memberRegionKeyPrefix)) {
           await prefs.remove(key);
         }
       }

@@ -151,7 +151,10 @@ export async function createAdminSession(
     await client.query(
       `DELETE FROM admin_sessions
         WHERE admin_user_id = $1
-          AND (absolute_expires_at <= NOW() OR revoked_at < NOW() - INTERVAL '30 days')`,
+          AND (
+            (absolute_expires_at <= NOW() AND (refresh_expires_at IS NULL OR refresh_expires_at <= NOW()))
+            OR revoked_at < NOW() - INTERVAL '30 days'
+          )`,
       [adminUserId]
     );
 
@@ -229,7 +232,8 @@ export async function createMobileBearerSession(
     const activeUser = await client.query(
       `SELECT id FROM admin_users WHERE id = $1 AND password_hash=$2 AND is_active = true
        AND (locked_until IS NULL OR locked_until <= clock_timestamp())
-       AND email=$3 AND NOT ertad.web_account_held(id) FOR UPDATE`,
+       AND email=$3 AND NOT ertad.web_account_held(id)
+       AND NOT ertad.is_platform_account(id) FOR UPDATE`,
       [adminUserId, verifiedPasswordHash, verifiedEmail]
     );
     if (!activeUser.rows[0]) throw createErrorWithCode('CREDENTIAL_CHANGED', 'Sign in again', 401);
@@ -243,7 +247,10 @@ export async function createMobileBearerSession(
     await client.query(
       `DELETE FROM admin_sessions
         WHERE admin_user_id = $1
-          AND (absolute_expires_at <= NOW() OR revoked_at < NOW() - INTERVAL '30 days')`,
+          AND (
+            (absolute_expires_at <= NOW() AND (refresh_expires_at IS NULL OR refresh_expires_at <= NOW()))
+            OR revoked_at < NOW() - INTERVAL '30 days'
+          )`,
       [adminUserId]
     );
     await client.query(

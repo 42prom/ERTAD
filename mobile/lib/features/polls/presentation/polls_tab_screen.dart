@@ -137,13 +137,7 @@ class _PollsTabScreenState extends ConsumerState<PollsTabScreen> {
     }
   }
 
-  bool isEnded(Poll poll) {
-    final raw = poll.endAt;
-    if (raw == null || raw.isEmpty) return false;
-    final parsed = DateTime.tryParse(raw);
-    if (parsed == null) return false;
-    return !parsed.isAfter(DateTime.now().toUtc());
-  }
+  bool isEnded(Poll poll) => poll.isClosed;
 
   List<Poll> filter(List<Poll> source) {
     final q = _searchQuery.trim().toLowerCase();
@@ -197,7 +191,6 @@ class _PollsTabScreenState extends ConsumerState<PollsTabScreen> {
       ),
       ErtadCategoryItem(
         label: shellTr(context, 'polls_tab_submitted', fallback: 'In progress'),
-        badgeCount: submittedActive.length,
       ),
       ErtadCategoryItem(
         label: shellTr(context, 'polls_tab_history', fallback: 'Completed'),
@@ -234,18 +227,37 @@ class _PollsTabScreenState extends ConsumerState<PollsTabScreen> {
           selectedIndex: _filterIndex,
           onSelected: (i) => setState(() => _filterIndex = i),
         ),
-        if ((session.canCreateDecision || session.isGroupManager) &&
+        if (session.canCreateDecision &&
+            (!session.isLiveConnected ||
+                session.m4AssuranceLevel == 'biometric_verified') &&
             session.isLiveConnected &&
             !session.activeOrgId.startsWith('org-')) ...[
           const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.tonalIcon(
-              onPressed: _createPoll,
-              icon: const Icon(Icons.add_chart_rounded, size: 18),
-              label: Text(
-                shellTr(context, 'mgr_create_poll_btn', fallback: 'New poll'),
-              ),
+          ErtadCompactActionPill(
+            onPressed: _createPoll,
+            icon: Icons.add_chart_rounded,
+            label: shellTr(context, 'mgr_create_poll_btn', fallback: 'New poll'),
+          ),
+        ] else if (visible.isNotEmpty &&
+            session.isLiveConnected &&
+            session.m4AssuranceLevel != 'biometric_verified') ...[
+          const SizedBox(height: 12),
+          ErtadStateBanner(
+            icon: Icons.verified_user_outlined,
+            tone: ErtadTone.primary,
+            message: shellTr(
+              context,
+              'zt_banner_home',
+              fallback:
+                  'Complete eID biometric verification to unlock chats, voting, and tasks.',
+            ),
+            actionLabel: shellTr(
+              context,
+              'profile_verify_cta',
+              fallback: 'Verify identity',
+            ),
+            onAction: () => Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(builder: (_) => const IntroScreen()),
             ),
           ),
         ],

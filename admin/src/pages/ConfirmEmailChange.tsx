@@ -7,6 +7,8 @@ import {
 } from "react";
 import { emailChangeApi } from "../api/emailChange";
 import { authApi } from "../api/client";
+import { StepUpTotpField } from "../components/StepUpTotpField";
+import { stepUpWithOptionalTotp } from "../components/stepUp";
 import { apiErrorStatus } from "../api/errors";
 import { useAsyncResource } from "../components/useAsyncResource";
 import { useConsolePreferences } from "../components/useConsolePreferences";
@@ -26,6 +28,7 @@ export default function ConfirmEmailChange() {
   const [link, setLink] = useState(readLink),
     [revision, setRevision] = useState(0),
     [password, setPassword] = useState(""),
+    [totpCode, setTotpCode] = useState(""),
     [confirmed, setConfirmed] = useState(false),
     [busy, setBusy] = useState(false),
     [outcome, setOutcome] = useState<"done" | "unknown" | null>(null),
@@ -45,6 +48,7 @@ export default function ConfirmEmailChange() {
       if (lock.current) return;
       setLink(next);
       setPassword("");
+      setTotpCode("");
       setConfirmed(false);
       setOutcome(null);
       setError("");
@@ -53,10 +57,19 @@ export default function ConfirmEmailChange() {
     window.addEventListener("hashchange", change);
     return () => window.removeEventListener("hashchange", change);
   }, []);
-  const load = useCallback(
-    () => (link ? emailChangeApi.status() : Promise.resolve(null)),
-    [link],
-  );
+  const load = useCallback(async () => {
+    if (!link) return null;
+    if (!sessionStorage.getItem("admin_csrf") && typeof authApi.me === "function") {
+      await authApi
+        .me()
+        .then((res) => {
+          if (res?.csrfToken) sessionStorage.setItem("admin_csrf", res.csrfToken);
+          if (res?.user) sessionStorage.setItem("admin_user", JSON.stringify(res.user));
+        })
+        .catch(() => {});
+    }
+    return emailChangeApi.status();
+  }, [link]);
   const resource = useAsyncResource(
       JSON.stringify([link?.id, revision, language]),
       load,
@@ -83,8 +96,9 @@ export default function ConfirmEmailChange() {
     setError("");
     let started = false;
     try {
-      await authApi.stepUp(password);
+      await stepUpWithOptionalTotp(password, totpCode);
       setPassword("");
+      setTotpCode("");
       started = true;
       await emailChangeApi.confirm(link.id, link.token, data.pending.newEmail);
       sessionStorage.removeItem("admin_csrf");
@@ -101,6 +115,7 @@ export default function ConfirmEmailChange() {
         );
     } finally {
       setPassword("");
+      setTotpCode("");
       setConfirmed(false);
       setBusy(false);
       lock.current = false;
@@ -209,6 +224,12 @@ export default function ConfirmEmailChange() {
                 value={password}
                 disabled={busy}
                 onChange={(e) => setPassword(e.target.value)}
+              />
+              <StepUpTotpField
+                id="confirm-email-change-totp"
+                value={totpCode}
+                onChange={setTotpCode}
+                disabled={busy}
               />
               <Button
                 type="submit"

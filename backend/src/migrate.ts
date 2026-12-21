@@ -12,17 +12,24 @@ try {
   // Retained ERTAD migrations are reference history, never part of ERTAD's applied schema.
   const dir = new URL('../db/foundation/', import.meta.url);
   for (const version of (await readdir(dir)).filter(file => /^\d{4}_[a-z0-9_]+\.sql$/.test(file)).sort()) {
-    const sql = await readFile(new URL(version, dir), 'utf8');
-    const checksum = createHash('sha256').update(sql).digest('hex');
+    const rawSql = await readFile(new URL(version, dir), 'utf8');
+    const sqlLf = rawSql.replace(/\r\n/g, '\n');
+    const sqlCrlf = sqlLf.replace(/\n/g, '\r\n');
+    const checksumLf = createHash('sha256').update(sqlLf).digest('hex');
+    const checksumRaw = createHash('sha256').update(rawSql).digest('hex');
+    const checksumCrlf = createHash('sha256').update(sqlCrlf).digest('hex');
     const existing = await client.query('SELECT checksum FROM ertad.schema_migrations WHERE version = $1', [version]);
     if (existing.rowCount) {
-      if (existing.rows[0].checksum !== checksum) throw new Error(`Migration checksum mismatch: ${version}`);
+      const recorded = existing.rows[0].checksum;
+      if (recorded !== checksumRaw && recorded !== checksumLf && recorded !== checksumCrlf) {
+        throw new Error(`Migration checksum mismatch: ${version}`);
+      }
       continue;
     }
     await client.query('BEGIN');
     try {
-      await client.query(sql);
-      await client.query('INSERT INTO ertad.schema_migrations(version,checksum) VALUES ($1,$2)', [version, checksum]);
+      await client.query(sqlLf);
+      await client.query('INSERT INTO ertad.schema_migrations(version,checksum) VALUES ($1,$2)', [version, checksumLf]);
       await client.query('COMMIT');
       console.log(`Applied ${version}`);
     } catch (error) { await client.query('ROLLBACK'); throw error; }

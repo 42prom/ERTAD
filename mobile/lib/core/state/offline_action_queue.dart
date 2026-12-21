@@ -18,11 +18,11 @@ class OfflineFlushResult {
   });
 }
 
-/// Durable local queue for non-sensitive offline member actions (channel posts,
-/// event RSVPs) that replays idempotently once connectivity returns.
+/// Durable local queue for offline member actions (channel posts, event RSVPs,
+/// and Civic Feed interactions) that replays idempotently once connectivity returns.
 class OfflineQueuedAction {
   final String idempotencyKey;
-  final String kind; // 'channel_post' | 'event_rsvp'
+  final String kind;
   final String organizationId;
   final Map<String, dynamic> payload;
   final String createdAtIso;
@@ -132,6 +132,58 @@ class OfflineActionQueue {
             idempotencyKey: item.idempotencyKey,
           );
           flushed++;
+        } else if (item.kind == 'feed_post') {
+          final rawTags = item.payload['tags'];
+          final tags = rawTags is List
+              ? rawTags.map((e) => e.toString()).toList(growable: false)
+              : const <String>[];
+          await api.createFeedPost(
+            organizationId: item.organizationId,
+            unitId: item.payload['unitId']?.toString() ?? '',
+            body: item.payload['body']?.toString() ?? '',
+            audienceScope:
+                item.payload['audienceScope']?.toString() ?? 'unit_only',
+            postKind: item.payload['postKind']?.toString() ?? 'member',
+            tags: tags,
+            quotedPostId: item.payload['quotedPostId']?.toString(),
+            attachmentId: item.payload['attachmentId']?.toString(),
+            publicShareable: item.payload['publicShareable'] == true,
+            idempotencyKey: item.idempotencyKey,
+          );
+          flushed++;
+        } else if (item.kind == 'feed_comment') {
+          await api.createFeedComment(
+            organizationId: item.organizationId,
+            postId: item.payload['postId']?.toString() ?? '',
+            body: item.payload['body']?.toString() ?? '',
+            parentCommentId: item.payload['parentCommentId']?.toString(),
+            idempotencyKey: item.idempotencyKey,
+          );
+          flushed++;
+        } else if (item.kind == 'feed_react') {
+          await api.toggleFeedReaction(
+            organizationId: item.organizationId,
+            postId: item.payload['postId']?.toString() ?? '',
+            emoji: item.payload['emoji']?.toString() ?? 'heart',
+            idempotencyKey: item.idempotencyKey,
+          );
+          flushed++;
+        } else if (item.kind == 'feed_ack') {
+          await api.ackFeedPost(
+            organizationId: item.organizationId,
+            postId: item.payload['postId']?.toString() ?? '',
+            idempotencyKey: item.idempotencyKey,
+          );
+          flushed++;
+        } else if (item.kind == 'feed_bookmark') {
+          await api.toggleFeedBookmark(
+            organizationId: item.organizationId,
+            postId: item.payload['postId']?.toString() ?? '',
+            idempotencyKey: item.idempotencyKey,
+          );
+          flushed++;
+        } else {
+          dropped++;
         }
       } on MobileApiException catch (e) {
         // Drop permanent client rejections (400/403/404/409); keep transient/network failures.

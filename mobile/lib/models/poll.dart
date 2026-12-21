@@ -35,12 +35,16 @@ class Poll {
   bool get isSurvey =>
       type == 'survey' && questions != null && questions!.isNotEmpty;
 
-  bool get isActive {
-    if (endAt == null || endAt!.isEmpty) return true;
+  bool get isClosed {
+    final status = participationStatus?.trim().toLowerCase();
+    if (status == 'closed' || status == 'cancelled') return true;
+    if (endAt == null || endAt!.isEmpty) return false;
     final parsed = DateTime.tryParse(endAt!);
-    if (parsed == null) return true;
-    return parsed.toUtc().isAfter(DateTime.now().toUtc());
+    if (parsed == null) return false;
+    return !parsed.toUtc().isAfter(DateTime.now().toUtc());
   }
+
+  bool get isActive => !isClosed;
 
   factory Poll.fromJson(Map<String, dynamic> json) {
     List<SurveyQuestion>? questions;
@@ -66,6 +70,7 @@ class Poll {
           ? (json['referendum_threshold'] as num).toDouble()
           : null,
       electionQuestion: json['election_question'],
+      participationStatus: json['status']?.toString(),
     );
   }
 }

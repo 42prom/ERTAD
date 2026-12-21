@@ -13,7 +13,8 @@ import {
   type LifecycleReason,
   type SecurityAccount,
 } from "../api/accountSecurity";
-import { authApi } from "../api/client";
+import { StepUpTotpField } from "./StepUpTotpField";
+import { stepUpWithOptionalTotp } from "./stepUp";
 import { useConsolePreferences } from "./useConsolePreferences";
 import { useAsyncResource } from "./useAsyncResource";
 import Card from "./ui/Card";
@@ -110,6 +111,7 @@ export default function PlatformAccounts({
   );
   const [newEmail, setNewEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [totpCode, setTotpCode] = useState("");
   const [intent, setIntent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
@@ -135,6 +137,7 @@ export default function PlatformAccounts({
     if (lock.current) return;
     setSelection(null);
     setPassword("");
+    setTotpCode("");
     setNewEmail("");
     setIntent(false);
   };
@@ -286,8 +289,9 @@ export default function PlatformAccounts({
     setError("");
     let started = false;
     try {
-      await authApi.stepUp(password);
+      await stepUpWithOptionalTotp(password, totpCode);
       setPassword("");
+      setTotpCode("");
       started = true;
       if (selection.kind === "hold") {
         await accountSecurityApi.hold(
@@ -971,6 +975,12 @@ export default function PlatformAccounts({
               value={password}
               disabled={busy}
               onChange={(e) => setPassword(e.target.value)}
+            />
+            <StepUpTotpField
+              id="platform-accounts-totp"
+              value={totpCode}
+              onChange={setTotpCode}
+              disabled={busy}
             />
 
             <div className="flex flex-wrap gap-3">

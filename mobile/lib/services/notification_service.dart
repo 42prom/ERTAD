@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -24,6 +25,14 @@ class NotificationService {
   final StorageService _storageService = StorageService();
 
   bool _initialized = false;
+  void Function(Map<String, dynamic> data)? onNotificationTap;
+
+  void _dispatchTapData(Map<String, dynamic> data) {
+    final handler = onNotificationTap;
+    if (handler != null) {
+      handler(data);
+    }
+  }
 
   Future<void> initialize() async {
     if (_initialized) {
@@ -43,7 +52,19 @@ class NotificationService {
           iOS: initializationSettingsDarwin,
         );
 
-    await _localNotifications.initialize(initializationSettings);
+    await _localNotifications.initialize(
+      initializationSettings,
+      onDidReceiveNotificationResponse: (NotificationResponse response) {
+        final payload = response.payload;
+        if (payload == null || payload.isEmpty) return;
+        try {
+          final decoded = jsonDecode(payload);
+          if (decoded is Map) {
+            _dispatchTapData(Map<String, dynamic>.from(decoded));
+          }
+        } catch (_) {}
+      },
+    );
 
     // 3. Create Android notification channel
     const AndroidNotificationChannel channel = AndroidNotificationChannel(
@@ -78,16 +99,19 @@ class NotificationService {
                 icon: android.smallIcon,
               ),
             ),
+            payload: message.data.isNotEmpty ? jsonEncode(message.data) : null,
           );
         }
       });
 
       // 5. Handle background/terminated state messages
       FirebaseMessaging.onMessageOpenedApp.listen((RemoteMessage message) {
-        if (kDebugMode) {
-          print('A new onMessageOpenedApp event was published!');
-        }
+        _dispatchTapData(Map<String, dynamic>.from(message.data));
       });
+      final initialMessage = await _fcm?.getInitialMessage();
+      if (initialMessage != null) {
+        _dispatchTapData(Map<String, dynamic>.from(initialMessage.data));
+      }
     } catch (e) {
       if (kDebugMode) {
         print('[Notifications] Firebase Messaging skipped: $e');

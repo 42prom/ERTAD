@@ -27,10 +27,12 @@ import type {
 
 // TASK-P2-ADM-01: Configurable API base URL
 // Supports VITE_API_BASE_URL or falls back to VITE_API_URL or /api/v1
-const BASE_URL =
+export const BASE_URL =
   import.meta.env.VITE_API_BASE_URL ||
   import.meta.env.VITE_API_URL ||
   "/api/v1";
+
+export const API_BASE_URL = BASE_URL;
 
 // TASK-P2-ADM-02: Retry configuration
 const MAX_RETRIES = parseInt(import.meta.env.VITE_API_MAX_RETRIES || "3", 10);
@@ -82,7 +84,7 @@ export function requestAdminStepUp(): Promise<void> {
 // HTTP status codes that are safe to retry (never amplify 429 rate limits)
 const RETRYABLE_STATUS_CODES = [408, 500, 502, 503, 504];
 
-function dispatchAuthExpired(): void {
+export function dispatchAuthExpired(): void {
   sessionStorage.removeItem("admin_csrf");
   sessionStorage.removeItem("admin_user");
   if (typeof window !== "undefined" && typeof window.dispatchEvent === "function") {
@@ -144,6 +146,10 @@ export async function adminFetch(
       .catch(() => null)) as { error?: { code?: string } } | null;
     if (payload?.error?.code === "ADMIN_STEP_UP_REQUIRED") {
       await requestAdminStepUp();
+      if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
+        const freshCsrf = sessionStorage.getItem("admin_csrf");
+        if (freshCsrf) headers.set("X-Admin-CSRF", freshCsrf);
+      }
       response = await fetch(input, {
         ...init,
         headers,

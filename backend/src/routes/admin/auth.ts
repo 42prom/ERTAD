@@ -376,7 +376,7 @@ export function createAdminAuthRouter({
           challenge: data.challenge,
           rpId,
           timeout: 120000,
-          userVerification: 'preferred',
+          userVerification: process.env.NODE_ENV === 'production' ? 'required' : 'preferred',
         });
       } catch (error) {
         next(error);
@@ -421,6 +421,7 @@ export function createAdminAuthRouter({
             publicKeySpki: lookup.publicKeySpki,
             algorithm: lookup.algorithm,
             previousSignCount: Number(lookup.signCount),
+            requireUserVerification: requireMfa || process.env.NODE_ENV === 'production',
           });
         } catch {
           res.locals.securitySignal = 'login_failed';
@@ -490,7 +491,7 @@ export function createAdminAuthRouter({
             id,
           })),
           timeout: 120000,
-          userVerification: 'preferred',
+          userVerification: process.env.NODE_ENV === 'production' ? 'required' : 'preferred',
         });
       } catch (error) {
         next(error);
@@ -538,6 +539,7 @@ export function createAdminAuthRouter({
             publicKeySpki: lookup.publicKeySpki,
             algorithm: lookup.algorithm,
             previousSignCount: Number(lookup.signCount),
+            requireUserVerification: requireMfa || process.env.NODE_ENV === 'production',
           });
           await client.query('SELECT ertad.own_passkey_command($1,$2,$3,$4)', [
             req.adminSession!.sessionId,

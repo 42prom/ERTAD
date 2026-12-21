@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 
 import '../../core/shell/shell_l10n.dart';
@@ -24,13 +23,7 @@ class PollDetailsScreen extends StatefulWidget {
 class _PollDetailsScreenState extends State<PollDetailsScreen> {
   String? _selectedOptionId;
 
-  bool get _isClosed {
-    final raw = widget.poll.endAt;
-    if (raw == null || raw.isEmpty) return false;
-    final parsed = DateTime.tryParse(raw);
-    if (parsed == null) return false;
-    return !parsed.isAfter(DateTime.now().toUtc());
-  }
+  bool get _isClosed => widget.poll.isClosed;
 
   bool get _isReadOnly => widget.poll.hasVoted || _isClosed;
 
@@ -98,7 +91,7 @@ class _PollDetailsScreenState extends State<PollDetailsScreen> {
       body: Padding(
         padding: const EdgeInsets.all(16),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Wrap(
               alignment: WrapAlignment.center,
@@ -129,7 +122,7 @@ class _PollDetailsScreenState extends State<PollDetailsScreen> {
                   ErtadStatusPill(
                     icon: Icons.schedule_rounded,
                     label:
-                        '${loc.translate('poll_ends')} ${DateFormat.yMMMd().add_Hm().format(DateTime.parse(widget.poll.endAt!).toLocal())}',
+                        '${loc.translate('poll_ends')} ${formatShellDateTime(context, DateTime.parse(widget.poll.endAt!).toLocal())}',
                   ),
               ],
             ),
@@ -166,6 +159,16 @@ class _PollDetailsScreenState extends State<PollDetailsScreen> {
                       ).textTheme.headlineSmall?.copyWith(color: p.text),
                       textAlign: TextAlign.center,
                     ),
+                    if ((widget.poll.description ?? '').trim().isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      Text(
+                        widget.poll.description!.trim(),
+                        style: Theme.of(
+                          context,
+                        ).textTheme.bodyMedium?.copyWith(color: p.muted),
+                        textAlign: TextAlign.center,
+                      ),
+                    ],
                   ],
                 ),
               ),

@@ -7,11 +7,13 @@ import {
   type PositionUnit,
 } from "../api/positions";
 import type { CollectiveWrite } from "../api/collective";
-import { authApi } from "../api/client";
 import { demoApi } from "../api/demo";
+import { StepUpTotpField } from "../components/StepUpTotpField";
+import { stepUpWithOptionalTotp } from "../components/stepUp";
 import { useAsyncResource } from "../components/useAsyncResource";
 import { useCollectiveWrite } from "../components/CollectiveWrite";
 import { useConsolePreferences } from "../components/useConsolePreferences";
+import { UnitsHubTabs } from "../components/ConsoleSectionTabs";
 import PositionComparison from "../components/PositionComparison";
 import PositionPermissions from "../components/PositionPermissions";
 import PositionRetirement from "../components/PositionRetirement";
@@ -87,6 +89,7 @@ function Catalogue({ organizationId }: { organizationId: string }) {
   }, []);
   return (
     <div className="review-page">
+      <UnitsHubTabs />
       <header>
         <h1 className="text-2xl font-bold">
           {t("პოზიციები და უფლებები", "Positions and permissions")}
@@ -376,6 +379,7 @@ function PositionForm({
     [reason, setReason] = useState(""),
     [confirmed, setConfirmed] = useState(false),
     [password, setPassword] = useState(""),
+    [totpCode, setTotpCode] = useState(""),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   const unit = units.find((u) => u.id === unitId),
@@ -412,8 +416,9 @@ function PositionForm({
     setBusy(true);
     setError("");
     try {
-      if (!demo) await authApi.stepUp(password);
+      if (!demo) await stepUpWithOptionalTotp(password, totpCode);
       setPassword("");
+      setTotpCode("");
       await send({
         operation: "propose",
         organizationId,
@@ -550,14 +555,21 @@ function PositionForm({
             }}
           />
           {!demo && (
-            <Input
-              type="password"
-              autoComplete="current-password"
-              label={t("მიმდინარე პაროლი", "Current password")}
-              value={password}
-              required
-              onChange={(e) => setPassword(e.target.value)}
-            />
+            <>
+              <Input
+                type="password"
+                autoComplete="current-password"
+                label={t("მიმდინარე პაროლი", "Current password")}
+                value={password}
+                required
+                onChange={(e) => setPassword(e.target.value)}
+              />
+              <StepUpTotpField
+                id="positions-totp"
+                value={totpCode}
+                onChange={setTotpCode}
+              />
+            </>
           )}
           <label className="flex gap-3 items-start">
             <input

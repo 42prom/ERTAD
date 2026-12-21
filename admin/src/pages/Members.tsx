@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useOutletContext } from "react-router-dom";
+import type { ConsoleLayoutContext } from "../components/ConsoleSectionTabs";
 import {
   Users,
   ArrowLeft,
@@ -20,15 +21,29 @@ import {
   type MemberUnit,
 } from "../api/members";
 import { useConsolePreferences } from "../components/useConsolePreferences";
+import { MembersHubTabs } from "../components/ConsoleSectionTabs";
 import Card from "../components/ui/Card";
 import Button from "../components/ui/Button";
 import Input from "../components/ui/Input";
 import Select from "../components/ui/Select";
 import MembershipChange from "../components/MembershipChange";
+import MemberAudienceBar from "../components/MemberAudienceBar";
+import {
+  DEFAULT_AUDIENCE_FACETS,
+  applyAudienceFacets,
+  loadSavedSegments,
+  persistSavedSegments,
+  regionLabel,
+  serverSegmentToSaved,
+  type AudienceFacets,
+  type SavedMemberSegment,
+  type TargetAudiencePayload,
+} from "../components/memberAudience";
 
 export default function Members() {
   const { language } = useConsolePreferences(),
-    navigate = useNavigate();
+    navigate = useNavigate(),
+    layoutCtx = useOutletContext<ConsoleLayoutContext | null>() ?? null;
   const t = (ka: string, en: string) => (language === "ka" ? ka : en);
   const [org, setOrg] = useState(""),
     [access, setAccess] = useState<boolean | null>(null),
@@ -39,7 +54,13 @@ export default function Members() {
     [status, setStatus] = useState("active"),
     [verification, setVerification] = useState<
       "all" | "verified" | "unverified"
-    >("all");
+    >("all"),
+    [facets, setFacets] = useState<AudienceFacets>(DEFAULT_AUDIENCE_FACETS),
+    [debouncedFacets, setDebouncedFacets] = useState<AudienceFacets>(
+      DEFAULT_AUDIENCE_FACETS,
+    ),
+    [savedSegments, setSavedSegments] = useState<SavedMemberSegment[]>([]),
+    [exporting, setExporting] = useState(false);
   const [scope, setScope] = useState<MemberUnit | null>(null),
     [unitSearch, setUnitSearch] = useState(""),
     [unitQuery, setUnitQuery] = useState(""),
@@ -133,6 +154,51 @@ export default function Members() {
       live = false;
     };
   }, [org, unitQuery, unitPage, revision]);
+  const handleFacetsChange = (next: AudienceFacets) => {
+    setFacets(next);
+    const sameNumeric =
+      next.minPoints === facets.minPoints &&
+      next.maxPoints === facets.maxPoints &&
+      next.minVerifiedTasks === facets.minVerifiedTasks &&
+      next.minVotes === facets.minVotes &&
+      next.joinedAfter === facets.joinedAfter &&
+      next.joinedBefore === facets.joinedBefore;
+    if (sameNumeric) {
+      setDebouncedFacets(next);
+      setPage(1);
+    }
+  };
+  useEffect(() => {
+    if (JSON.stringify(debouncedFacets) === JSON.stringify(facets)) return;
+    const timer = setTimeout(() => {
+      setDebouncedFacets(facets);
+      setPage(1);
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [facets, debouncedFacets]);
+  const [segmentsOrg, setSegmentsOrg] = useState("");
+  if (segmentsOrg !== org) {
+    setSegmentsOrg(org);
+    setSavedSegments(org ? loadSavedSegments(org) : []);
+  }
+  useEffect(() => {
+    if (!org || typeof membersApi.listSegments !== "function") return;
+    let live = true;
+    membersApi
+      .listSegments(org)
+      .then((res) => {
+        if (!live || !res || !Array.isArray(res.items)) return;
+        const serverSegs = res.items.map(serverSegmentToSaved);
+        setSavedSegments(serverSegs);
+        persistSavedSegments(org, serverSegs);
+      })
+      .catch(() => {
+        // Keep localStorage fallback when offline or unavailable
+      });
+    return () => {
+      live = false;
+    };
+  }, [org, revision]);
   const readScope3Key = JSON.stringify([
     org,
     scope?.id,
@@ -163,6 +229,21 @@ export default function Members() {
           ...query,
           status,
           verification,
+          matchMode: debouncedFacets.matchMode,
+          sodCsca: debouncedFacets.sodCsca,
+          hasDevice: debouncedFacets.hasDevice,
+          hasGoogle: debouncedFacets.hasGoogle,
+          hasWebAccount: debouncedFacets.hasWebAccount,
+          hasPhone: debouncedFacets.hasPhone,
+          regionCode: debouncedFacets.regionCode,
+          minPoints: debouncedFacets.minPoints,
+          maxPoints: debouncedFacets.maxPoints,
+          minVerifiedTasks: debouncedFacets.minVerifiedTasks,
+          minVotes: debouncedFacets.minVotes,
+          joinedAfter: debouncedFacets.joinedAfter,
+          joinedBefore: debouncedFacets.joinedBefore,
+          sortBy: debouncedFacets.sortBy,
+          sortDir: debouncedFacets.sortDir,
           page,
         });
     read
@@ -176,10 +257,10 @@ export default function Members() {
         if (live) {
           setError(failure(e));
           if (
-            (e as { response?: { status?: number } }).response?.status === 403 &&
-            selected
+            (e as { response?: { status?: number } }).response?.status === 403
           ) {
-            setDetail(null);
+            setRows(null);
+            if (selected) setDetail(null);
           }
         }
       })
@@ -189,7 +270,18 @@ export default function Members() {
     return () => {
       live = false;
     };
-  }, [org, scope?.id, query, status, verification, page, selected, workPage, revision]);
+  }, [
+    org,
+    scope?.id,
+    query,
+    status,
+    verification,
+    debouncedFacets,
+    page,
+    selected,
+    workPage,
+    revision,
+  ]);
   useEffect(() => {
     if (detail) heading.current?.focus();
   }, [detail]);
@@ -242,6 +334,157 @@ export default function Members() {
     setDetail(null);
     setRevision((v) => v + 1);
   };
+  const isServerSegmented = Boolean(rows?.serverSegmented);
+  const visibleItems = rows
+    ? isServerSegmented
+      ? rows.items
+      : applyAudienceFacets(rows.items, facets, verification)
+    : [];
+  const formatCsvRows = (list: DirectoryMember[]) =>
+    list.map((m) => [
+      name(m),
+      m.verificationStatus?.assuranceLevel === "biometric_verified"
+        ? `Verified (${m.verificationStatus.citizenshipCountry || "GE"}, docs:${m.verificationStatus.documentCount}, devices:${m.verificationStatus.activeDeviceCount})`
+        : "Unverified",
+      m.verificationStatus?.regionCode
+        ? regionLabel(m.verificationStatus.regionCode, language === "ka" ? "ka" : "en")
+        : "",
+      m.verificationStatus?.hasPhone ? "Yes" : "No",
+      m.memberships
+        .map((x) => `${x.unitName} - ${x.positionName} (${x.status})`)
+        .join("; "),
+      m.points ?? "Restricted",
+      String(m.engagement?.verifiedTasksCount ?? 0),
+      String(m.engagement?.votesCount ?? 0),
+    ]);
+  const exportMembersCsv = async () => {
+    const headers = [
+      "Member",
+      "Verification",
+      "Region",
+      "Phone",
+      "Roles",
+      "Visible Points",
+      "Verified Tasks",
+      "Votes",
+    ];
+    if (isServerSegmented && typeof membersApi.exportSegment === "function") {
+      setExporting(true);
+      try {
+        const res = await membersApi.exportSegment({
+          organizationId: org,
+          unitId: scope?.id,
+          ...query,
+          status,
+          verification,
+          matchMode: debouncedFacets.matchMode,
+          sodCsca: debouncedFacets.sodCsca,
+          hasDevice: debouncedFacets.hasDevice,
+          hasGoogle: debouncedFacets.hasGoogle,
+          hasWebAccount: debouncedFacets.hasWebAccount,
+          hasPhone: debouncedFacets.hasPhone,
+          regionCode: debouncedFacets.regionCode,
+          minPoints: debouncedFacets.minPoints,
+          maxPoints: debouncedFacets.maxPoints,
+          minVerifiedTasks: debouncedFacets.minVerifiedTasks,
+          minVotes: debouncedFacets.minVotes,
+          joinedAfter: debouncedFacets.joinedAfter,
+          joinedBefore: debouncedFacets.joinedBefore,
+          sortBy: debouncedFacets.sortBy,
+          sortDir: debouncedFacets.sortDir,
+        });
+        downloadSafeCsv(
+          `ertad-members-segment.csv`,
+          headers,
+          formatCsvRows(res.items),
+        );
+        return;
+      } catch (e) {
+        setError(failure(e));
+        return;
+      } finally {
+        setExporting(false);
+      }
+    }
+    downloadSafeCsv(
+      `ertad-members-page-${page}.csv`,
+      headers,
+      formatCsvRows(visibleItems),
+    );
+  };
+  const handleSaveSegment = async (segName: string) => {
+    const def = {
+      search,
+      role,
+      status,
+      verification,
+      unitId: scope?.id ?? "",
+      unitName: scope?.name ?? "",
+      facets,
+    };
+    if (typeof membersApi.saveSegment === "function") {
+      try {
+        const saved = await membersApi.saveSegment({
+          organizationId: org,
+          name: segName,
+          definition: def,
+        });
+        const mapped = serverSegmentToSaved(saved);
+        const next = [mapped, ...savedSegments.filter((s) => s.id !== mapped.id)];
+        setSavedSegments(next);
+        persistSavedSegments(org, next);
+        return;
+      } catch {
+        // Fall through to localStorage fallback
+      }
+    }
+    const created: SavedMemberSegment = {
+      id: `seg-${Date.now()}`,
+      name: segName,
+      ...def,
+      serverBacked: false,
+    };
+    const next = [...savedSegments, created];
+    setSavedSegments(next);
+    persistSavedSegments(org, next);
+  };
+  const handleDeleteSegment = async (segId: string) => {
+    const target = savedSegments.find((s) => s.id === segId);
+    if (target?.serverBacked && typeof membersApi.deleteSegment === "function") {
+      try {
+        await membersApi.deleteSegment(org, segId);
+      } catch (e) {
+        setError(failure(e));
+        return;
+      }
+    }
+    const next = savedSegments.filter((s) => s.id !== segId);
+    setSavedSegments(next);
+    persistSavedSegments(org, next);
+  };
+  const applySegment = (seg: SavedMemberSegment) => {
+    setSearch(seg.search);
+    setRole(seg.role);
+    setQuery({ search: seg.search, role: seg.role });
+    setStatus(seg.status);
+    setVerification(seg.verification);
+    if (seg.unitId) {
+      const foundUnit = units?.items.find((u) => u.id === seg.unitId);
+      setScope(foundUnit ?? { id: seg.unitId, name: seg.unitName || seg.unitId });
+    } else {
+      setScope(null);
+    }
+    setFacets(seg.facets);
+    setDebouncedFacets(seg.facets);
+    setPage(1);
+    setSelected("");
+  };
+  const handleTargetAction = (
+    destination: "/decisions?create=1" | "/tasks" | "/events" | "/channels" | "/feed",
+    payload: TargetAudiencePayload,
+  ) => {
+    navigate(destination, { state: { targetAudience: payload } });
+  };
   const pagination = (p: MemberPage<unknown>, change: (p: number) => void) => (
     <div className="mt-4 flex flex-wrap items-center gap-3">
       <Button
@@ -265,6 +508,7 @@ export default function Members() {
   );
   return (
     <div className="review-page members-page">
+      <MembersHubTabs />
       <div className="flex flex-wrap justify-between items-start gap-3">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
@@ -417,6 +661,8 @@ export default function Members() {
                   setVerification("all");
                   setScope(null);
                   setUnitSearch("");
+                  setFacets(DEFAULT_AUDIENCE_FACETS);
+                  setDebouncedFacets(DEFAULT_AUDIENCE_FACETS);
                   setPage(1);
                 }}
               >
@@ -445,43 +691,50 @@ export default function Members() {
                     </span>
                   )}
                 </div>
-                {rows.items.length > 0 && (
+                {visibleItems.length > 0 && (
                   <Button
                     type="button"
                     size="sm"
                     variant="secondary"
-                    onClick={() =>
-                      downloadSafeCsv(
-                        `ertad-members-page-${page}.csv`,
-                        [
-                          "Member",
-                          "Verification",
-                          "Roles",
-                          "Visible Points",
-                        ],
-                        rows.items.map((m) => [
-                          name(m),
-                          m.verificationStatus?.assuranceLevel ===
-                          "biometric_verified"
-                            ? `Verified (${m.verificationStatus.citizenshipCountry || "GE"}, docs:${m.verificationStatus.documentCount}, devices:${m.verificationStatus.activeDeviceCount})`
-                            : "Unverified",
-                          m.memberships
-                            .map(
-                              (x) =>
-                                `${x.unitName} - ${x.positionName} (${x.status})`,
-                            )
-                            .join("; "),
-                          m.points ?? "Restricted",
-                        ]),
-                      )
-                    }
+                    onClick={exportMembersCsv}
                   >
                     <Download size={15} aria-hidden="true" />
                     {t("სიის ექსპორტი (CSV)", "Export CSV")}
                   </Button>
                 )}
               </div>
-              {rows.items.length === 0 ? (
+              <MemberAudienceBar
+                key={org}
+                language={language === "ka" ? "ka" : "en"}
+                organizationId={org}
+                unitId={scope?.id}
+                unitName={scope?.name}
+                search={search}
+                role={role}
+                status={status}
+                verification={verification}
+                totalCount={rows.total}
+                baseTotalCount={rows.baseTotal}
+                filteredVerifiedCount={rows.filteredVerifiedTotal}
+                matchedIdsPreview={rows.matchedIdsPreview}
+                serverSegmented={isServerSegmented}
+                filteredMembers={visibleItems}
+                facets={facets}
+                savedSegments={savedSegments}
+                onSaveSegment={handleSaveSegment}
+                onDeleteSegment={handleDeleteSegment}
+                onFacetsChange={handleFacetsChange}
+                onApplySegment={applySegment}
+                onTargetAction={handleTargetAction}
+                onExportCsv={() => void exportMembersCsv()}
+                exporting={exporting}
+                canLaunchDecision={!layoutCtx || layoutCtx.decisionContexts.length > 0}
+                canAssignTask={!layoutCtx || layoutCtx.workContexts.length > 0}
+                canScheduleEvent={!layoutCtx || layoutCtx.workContexts.length > 0}
+                canMessage={!layoutCtx || layoutCtx.channelContexts.length > 0}
+                canPostFeed={!layoutCtx || layoutCtx.channelContexts.length > 0}
+              />
+              {visibleItems.length === 0 ? (
                 <p className="mt-4">
                   {t(
                     "ამ ფილტრებით წევრები ვერ მოიძებნა.",
@@ -512,7 +765,7 @@ export default function Members() {
                       </tr>
                     </thead>
                     <tbody>
-                      {rows.items.map((m) => {
+                      {visibleItems.map((m) => {
                         const vs = m.verificationStatus;
                         const isBio =
                           vs?.assuranceLevel === "biometric_verified";
@@ -574,12 +827,31 @@ export default function Members() {
                                       vs.linkedGoogleCount > 0
                                         ? `Google: ${vs.linkedGoogleCount}`
                                         : null,
+                                      vs.hasPhone
+                                        ? t("ტელეფონი", "Phone")
+                                        : null,
+                                      vs.regionCode
+                                        ? regionLabel(
+                                            vs.regionCode,
+                                            language === "ka" ? "ka" : "en",
+                                          )
+                                        : null,
                                     ]
                                       .filter(Boolean)
                                       .join(" · ") ||
                                       t("მობილური წევრი", "Mobile member")}
                                   </span>
                                 )}
+                                {m.engagement &&
+                                  (m.engagement.verifiedTasksCount > 0 ||
+                                    m.engagement.votesCount > 0) && (
+                                    <span className="text-xs text-[var(--muted)]">
+                                      {t("დავალება", "Tasks")}:{" "}
+                                      {m.engagement.verifiedTasksCount} ·{" "}
+                                      {t("ხმა", "Votes")}:{" "}
+                                      {m.engagement.votesCount}
+                                    </span>
+                                  )}
                               </div>
                             </td>
                             <td className="p-3 align-top">
@@ -982,6 +1254,14 @@ export default function Members() {
                               {detail.verification.linkedGoogleCount}
                             </strong>
                           </span>
+                        )}
+                      </div>
+                    )}
+                    {detail.verification?.identityDisclosureGranted === false && (
+                      <div className="rounded-xl border border-[var(--border)] bg-[var(--elevated)] px-3.5 py-2.5 text-xs text-[var(--muted)]">
+                        {t(
+                          "პირადი იდენტობის მონაცემები დაფარულია I3 პოლიტიკით — ჩანს მხოლოდ ვერიფიკაციის სტატუსი და აგრეგირებული მრიცხველები.",
+                          "Personal identity fields are withheld under Invariant I3 — only verification status and aggregate counters are visible without an approved disclosure grant.",
                         )}
                       </div>
                     )}

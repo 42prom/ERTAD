@@ -8,7 +8,8 @@ import {
   type PolicyReviewInput,
   type PolicyReason,
 } from "../api/platform";
-import { authApi } from "../api/client";
+import { StepUpTotpField } from "./StepUpTotpField";
+import { stepUpWithOptionalTotp } from "./stepUp";
 import { useConsolePreferences } from "./useConsolePreferences";
 import Card from "./ui/Card";
 import Button from "./ui/Button";
@@ -37,10 +38,12 @@ export default function PlatformSessionPolicy({
     maxSessions: 3,
   });
   const [reason, setReason] = useState<PolicyReason>("security_tightening"),
-    [password, setPassword] = useState("");
+    [password, setPassword] = useState(""),
+    [totpCode, setTotpCode] = useState("");
   const [pending, setPending] = useState(false),
     [attempted, setAttempted] = useState(false),
     [writeError, setWriteError] = useState(""),
+    [rejectedError, setRejectedError] = useState(""),
     [success, setSuccess] = useState("");
   const request = useRef<PolicyProposalInput | PolicyReviewInput | null>(null);
   const [baseline, setBaseline] = useState(0);
@@ -76,6 +79,7 @@ export default function PlatformSessionPolicy({
     if (!pending) {
       setSelection(null);
       setPassword("");
+      setTotpCode("");
       request.current = null;
     }
   };
@@ -95,8 +99,10 @@ export default function PlatformSessionPolicy({
     setReason(restore ? "recovery" : "security_tightening");
     setSelection(restore ? "new" : item);
     setPassword("");
+    setTotpCode("");
     setAttempted(false);
     setWriteError("");
+    setRejectedError("");
     setSuccess("");
     request.current = null;
   };
@@ -104,8 +110,9 @@ export default function PlatformSessionPolicy({
     if (!selection || !password || pending || !canAct) return;
     setPending(true);
     setWriteError("");
+    setRejectedError("");
     try {
-      await authApi.stepUp(password);
+      await stepUpWithOptionalTotp(password, totpCode);
       if (!request.current) {
         request.current =
           selection === "new"
@@ -143,7 +150,7 @@ export default function PlatformSessionPolicy({
         setSelection(null);
         request.current = null;
         setRevision((v) => v + 1);
-        setSuccess(
+        setRejectedError(
           t(
             "მოთხოვნა უარყოფილია: შეამოწმეთ განახლებული ვერსია და უფლებები.",
             "Request rejected: check the refreshed version and permissions.",
@@ -158,6 +165,7 @@ export default function PlatformSessionPolicy({
         );
     } finally {
       setPassword("");
+      setTotpCode("");
       setPending(false);
     }
   };
@@ -202,7 +210,8 @@ export default function PlatformSessionPolicy({
         </p>
         {loading && <p role="status">{t("იტვირთება…", "Loading…")}</p>}
         {error && <p role="alert">{error}</p>}
-        {success && <p role="status">{success}</p>}
+        {rejectedError && <p role="alert">{rejectedError}</p>}
+      {success && <p role="status">{success}</p>}
         {data && (
           <>
             <p>
@@ -444,6 +453,12 @@ export default function PlatformSessionPolicy({
               value={password}
               disabled={pending}
               onChange={(e) => setPassword(e.target.value)}
+            />
+            <StepUpTotpField
+              id="platform-session-policy-totp"
+              value={totpCode}
+              onChange={setTotpCode}
+              disabled={pending}
             />
             {writeError && <p role="alert">{writeError}</p>}
             {!canAct && (

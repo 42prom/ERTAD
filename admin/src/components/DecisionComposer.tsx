@@ -6,6 +6,7 @@ import Input from "./ui/Input";
 import Textarea from "./ui/Textarea";
 import Select from "./ui/Select";
 import Button from "./ui/Button";
+import { StepUpTotpField } from "./StepUpTotpField";
 import { useConsolePreferences } from "./useConsolePreferences";
 import { SurveyEditor, SurveyResponse } from "./SurveyFields";
 import type {
@@ -27,6 +28,8 @@ export default function DecisionComposer({
   demo,
   password,
   onPassword,
+  totpCode = "",
+  onTotpCode,
   onSubmit,
   onCancel,
 }: {
@@ -45,6 +48,8 @@ export default function DecisionComposer({
   demo: boolean;
   password: string;
   onPassword: (value: string) => void;
+  totpCode?: string;
+  onTotpCode?: (value: string) => void;
   onSubmit: (event: FormEvent) => void;
   onCancel: () => void;
 }) {
@@ -583,14 +588,23 @@ export default function DecisionComposer({
             </div>
           </details>
           {!demo && (
-            <Input
-              label={t("პაროლი", "Password")}
-              type="password"
-              required
-              autoComplete="current-password"
-              value={password}
-              onChange={(e) => onPassword(e.target.value)}
-            />
+            <>
+              <Input
+                label={t("პაროლი", "Password")}
+                type="password"
+                required
+                autoComplete="current-password"
+                value={password}
+                onChange={(e) => onPassword(e.target.value)}
+              />
+              {onTotpCode && (
+                <StepUpTotpField
+                  id="decision-composer-totp"
+                  value={totpCode}
+                  onChange={onTotpCode}
+                />
+              )}
+            </>
           )}
           <div className="review-toolbar">
             <Button

@@ -662,6 +662,29 @@ async function run(): Promise<void> {
     });
     assert(phoneClear.status === 200, `Profile phone clear failed: ${phoneClear.status}`);
 
+    const regSave = await fetch(`${base}/mobile/m4/profile/region`, {
+      method: 'POST',
+      headers: mHeaders,
+      body: JSON.stringify({ regionCode: 'GE-IM' }),
+    });
+    assert(regSave.status === 200, `Profile region save failed: ${regSave.status}`);
+    const regSavedBody = (await regSave.json()) as { regionCode: string };
+    assert(regSavedBody.regionCode === 'GE-IM', `Expected regionCode GE-IM, got ${regSavedBody.regionCode}`);
+
+    const regVerifyRes = await fetch(`${base}/mobile/m4/profile`, { headers: mHeaders });
+    assert(regVerifyRes.status === 200, `Profile region GET failed: ${regVerifyRes.status}`);
+    const regVerifyBody = (await regVerifyRes.json()) as { regionCode: string };
+    assert(regVerifyBody.regionCode === 'GE-IM', `Expected persisted regionCode GE-IM, got ${regVerifyBody.regionCode}`);
+
+    const regClear = await fetch(`${base}/mobile/m4/profile/region`, {
+      method: 'POST',
+      headers: mHeaders,
+      body: JSON.stringify({ clear: true }),
+    });
+    assert(regClear.status === 200, `Profile region clear failed: ${regClear.status}`);
+    const regClearBody = (await regClear.json()) as { regionCode: string };
+    assert(regClearBody.regionCode === '', `Expected empty regionCode after clear, got ${regClearBody.regionCode}`);
+
     await fetch(`${base}/mobile/dev/logout`, { method: 'POST', headers: mHeaders });
     await fetch(`${base}/mobile/dev/logout`, { method: 'POST', headers: gHeaders });
 

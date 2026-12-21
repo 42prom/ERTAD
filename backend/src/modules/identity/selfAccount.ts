@@ -40,7 +40,6 @@ async function lockIdentity(client: PoolClient, identity: Identity, write: boole
   const account = (
     await client.query('SELECT * FROM admin_users WHERE id=$1 FOR UPDATE', [session.admin_user_id])
   ).rows[0];
-  await client.query('SELECT pg_advisory_xact_lock(752991884322001::bigint)');
   const valid = (
     await client.query(
       `SELECT a.is_active AND (a.locked_until IS NULL OR a.locked_until<=clock_timestamp())
@@ -261,6 +260,10 @@ const notificationsUpdateSchema = z
     taskDeadlines: z.boolean().optional(),
     approvalDigests: z.boolean().optional(),
     channelMentions: z.boolean().optional(),
+    feedMode: z.enum(['important_only', 'all', 'off']).optional(),
+    quietHoursEnabled: z.boolean().optional(),
+    quietStartHour: z.number().int().min(0).max(23).optional(),
+    quietEndHour: z.number().int().min(0).max(23).optional(),
   })
   .strict();
 
@@ -372,6 +375,20 @@ export function createSelfAccountRouter(allowedOrigins: string[] = ['http://loca
   router.post('/totp/disable', requireAdminCsrf, async (req, res, next) => {
     try {
       const data = await retryDeadlockedTransaction(async (client) => {
+        if (process.env.NODE_ENV === 'production') {
+          const pkRow = (
+            await client.query('SELECT ertad.own_passkey_command($1,$2,$3,$4) AS r', [
+              req.adminSession!.sessionId,
+              req.adminSession!.sessionTokenHash,
+              'list',
+              '{}',
+            ])
+          ).rows[0]?.r as { items?: unknown[] } | undefined;
+          const hasPasskey = Array.isArray(pkRow?.items) && pkRow.items.length > 0;
+          if (!hasPasskey) {
+            return fail(403, 'MFA_REQUIRED_IN_PRODUCTION');
+          }
+        }
         const resRow = (
           await client.query('SELECT ertad.own_totp_command($1,$2,$3,$4) AS r', [
             req.adminSession!.sessionId,
@@ -477,7 +494,7 @@ export function createSelfAccountRouter(allowedOrigins: string[] = ['http://loca
         attestation: 'none',
         authenticatorSelection: {
           residentKey: 'preferred',
-          userVerification: 'preferred',
+          userVerification: process.env.NODE_ENV === 'production' ? 'required' : 'preferred',
         },
         excludeCredentials: (data.excludeCredentialIds as string[]).map((id) => ({
           type: 'public-key',

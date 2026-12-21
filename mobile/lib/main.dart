@@ -13,6 +13,7 @@ import 'package:go_router/go_router.dart';
 import 'core/feedback/ertad_feedback.dart';
 import 'core/router/app_router.dart';
 import 'core/state/shell_providers.dart';
+import 'config/app_config.dart';
 import 'core/theme/ertad_theme.dart';
 import 'services/storage_service.dart';
 import 'services/notification_service.dart';
@@ -31,9 +32,12 @@ import 'screens/dashboard/dashboard_screen.dart';
 /// - Storage (Secure Storage)
 /// - Enrollment checks
 Future<void> main() async {
-  if (kReleaseMode) {
+  if (kReleaseMode &&
+      (!AppConfig.allowRelease ||
+          AppConfig.devWorkspace ||
+          !AppConfig.apiBaseUrl.startsWith('https://'))) {
     throw StateError(
-      'ERTAD release is disabled until migration and provider verification are complete.',
+      'ERTAD release requires HTTPS API_BASE_URL, ERTAD_ALLOW_RELEASE=true, and ERTAD_DEV_WORKSPACE=false.',
     );
   }
   WidgetsFlutterBinding.ensureInitialized();
@@ -84,6 +88,33 @@ class _MyAppState extends ConsumerState<MyApp> {
   final ValueNotifier<bool> _authListenable = ValueNotifier<bool>(false);
   late final GoRouter _router;
   ProviderSubscription<ShellSessionState>? _sessionSub;
+  String? _pendingNotificationRoute;
+
+  String _routeForNotification(Map<String, dynamic> data) {
+    final topic =
+        (data['topic'] ?? data['type'] ?? data['route'] ?? '')
+            .toString()
+            .toLowerCase();
+    if (topic.contains('channel') || topic.contains('message') || topic.contains('chat')) {
+      return '/messages';
+    }
+    if (topic.contains('work') || topic.contains('task') || topic.contains('event')) {
+      return '/tasks';
+    }
+    if (topic.contains('decision') || topic.contains('poll')) {
+      return '/polls';
+    }
+    return '/home';
+  }
+
+  void _handleNotificationTap(Map<String, dynamic> data) {
+    final route = _routeForNotification(data);
+    if (ref.read(shellSessionProvider).isAuthenticated) {
+      _router.go(route);
+    } else {
+      _pendingNotificationRoute = route;
+    }
+  }
 
   @override
   void initState() {
@@ -95,6 +126,7 @@ class _MyAppState extends ConsumerState<MyApp> {
       refreshListenable: _authListenable,
       isAuthenticated: () => ref.read(shellSessionProvider).isAuthenticated,
     );
+    NotificationService().onNotificationTap = _handleNotificationTap;
     _sessionSub = ref.listenManual<ShellSessionState>(shellSessionProvider, (
       prev,
       next,
@@ -102,13 +134,30 @@ class _MyAppState extends ConsumerState<MyApp> {
       if (_authListenable.value != next.isAuthenticated) {
         _authListenable.value = next.isAuthenticated;
       }
+      if (next.isAuthenticated && _pendingNotificationRoute != null) {
+        final target = _pendingNotificationRoute!;
+        _pendingNotificationRoute = null;
+        Future<void>.microtask(() {
+          if (mounted) _router.go(target);
+        });
+      }
       if ((prev?.isAuthenticated ?? false) &&
           !next.isAuthenticated &&
           next.hasHydratedSession &&
           !next.isOffline) {
+        final isKa =
+            Provider.of<LocalizationService>(
+              context,
+              listen: false,
+            ).locale.languageCode ==
+            'ka';
         ref
             .read(ertadFeedbackProvider.notifier)
-            .showWarning('Session ended — please sign in.');
+            .showWarning(
+              isKa
+                  ? 'სესია დასრულდა — გთხოვთ ხელახლა შეხვიდეთ.'
+                  : 'Session ended — please sign in.',
+            );
       }
     });
     Future<void>.microtask(() {
@@ -120,6 +169,9 @@ class _MyAppState extends ConsumerState<MyApp> {
 
   @override
   void dispose() {
+    if (NotificationService().onNotificationTap == _handleNotificationTap) {
+      NotificationService().onNotificationTap = null;
+    }
     _sessionSub?.close();
     _router.dispose();
     _authListenable.dispose();
@@ -150,6 +202,9 @@ class _MyAppState extends ConsumerState<MyApp> {
               GlobalWidgetsLocalizations.delegate,
               GlobalCupertinoLocalizations.delegate,
             ],
+            builder: (context, child) => ErtadFeedbackOverlay(
+              child: child ?? const SizedBox.shrink(),
+            ),
             routerConfig: _router,
           );
         },

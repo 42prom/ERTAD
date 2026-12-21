@@ -11,6 +11,9 @@ import 'package:logging/logging.dart';
 import 'package:lottie/lottie.dart';
 import 'package:provider/provider.dart';
 
+import 'package:ertad_mobile/core/theme/ertad_theme.dart';
+import 'package:ertad_mobile/core/widgets/ertad_ui.dart';
+import 'package:ertad_mobile/core/shell/shell_l10n.dart';
 import '../../core/state/shell_providers.dart';
 import '../../models/verification_models.dart';
 import '../../services/interfaces/i_api_service.dart';
@@ -436,36 +439,59 @@ class _NfcScanScreenState extends State<NfcScanScreen> {
   Future<String?> _promptForPersonalNumber() async {
     final loc = Provider.of<LocalizationService>(context, listen: false);
     final controller = TextEditingController();
-    return showDialog<String>(
+    return showModalBottomSheet<String>(
       context: context,
-      barrierDismissible: false,
-      builder: (ctx) => AlertDialog(
-        title: Text(loc.translate('missing_personal_number')),
-        content: Column(
+      isDismissible: false,
+      enableDrag: false,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          16,
+          12,
+          16,
+          20 + MediaQuery.viewInsetsOf(ctx).bottom,
+        ),
+        child: Column(
           mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text(loc.translate('personal_number_not_found')),
-            const SizedBox(height: 16),
+            ErtadModalSheetHeader(
+              icon: Icons.badge_outlined,
+              title: loc.translate('missing_personal_number'),
+              closeTooltip: shellTr(ctx, 'close', fallback: 'Close'),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              loc.translate('personal_number_not_found'),
+              style: Theme.of(ctx).textTheme.bodyMedium,
+            ),
+            const SizedBox(height: 12),
             TextField(
               controller: controller,
               decoration: InputDecoration(
                 labelText: loc.translate('personal_number'),
                 border: const OutlineInputBorder(),
               ),
-              keyboardType: TextInputType.text, // Alphanumeric allowed?
+              keyboardType: TextInputType.text,
+            ),
+            const SizedBox(height: 16),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  child: Text(loc.translate('cancel')),
+                ),
+                const SizedBox(width: 8),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, controller.text.trim()),
+                  child: Text(loc.translate('confirm')),
+                ),
+              ],
             ),
           ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(loc.translate('cancel')),
-          ),
-          ElevatedButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: Text(loc.translate('confirm')),
-          ),
-        ],
       ),
     );
   }
@@ -483,19 +509,35 @@ class _NfcScanScreenState extends State<NfcScanScreen> {
     final natController = TextEditingController(text: _currentMrz.nationality);
 
     final loc = Provider.of<LocalizationService>(context, listen: false);
-    await showDialog(
+    await showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(loc.translate('edit_mrz_data')),
-        content: SingleChildScrollView(
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (ctx) => SafeArea(
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            12,
+            16,
+            20 + MediaQuery.viewInsetsOf(ctx).bottom,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              ErtadModalSheetHeader(
+                icon: Icons.edit_document,
+                title: loc.translate('edit_mrz_data'),
+                closeTooltip: shellTr(ctx, 'close', fallback: 'Close'),
+              ),
+              const SizedBox(height: 10),
               Text(
                 loc.translate('correct_mrz_values'),
-                style: const TextStyle(fontSize: 13, color: Colors.grey),
+                style: Theme.of(
+                  ctx,
+                ).textTheme.bodySmall?.copyWith(color: ctx.ertad.muted),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               TextField(
                 controller: docController,
                 decoration: InputDecoration(
@@ -524,44 +566,50 @@ class _NfcScanScreenState extends State<NfcScanScreen> {
                 ),
                 maxLength: 3,
               ),
+              const SizedBox(height: 12),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(ctx),
+                    child: Text(loc.translate('cancel')),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: () {
+                      try {
+                        DateTime parseDate(String input) {
+                          return _dateFormat.parse(input.trim());
+                        }
+
+                        setState(() {
+                          _currentMrz = MrzData(
+                            documentNumber: docController.text.toUpperCase().trim(),
+                            birthDate: parseDate(dobController.text),
+                            expiryDate: parseDate(expController.text),
+                            personalNumber: _currentMrz.personalNumber,
+                            nationality: natController.text.toUpperCase().trim(),
+                            sex: _currentMrz.sex,
+                          );
+                          _error = null;
+                          _showEditButton = false;
+                        });
+                        Navigator.pop(ctx);
+                      } catch (e) {
+                        ScaffoldMessenger.of(ctx).showSnackBar(
+                          SnackBar(
+                            content: Text(loc.translate('invalid_date_format')),
+                          ),
+                        );
+                      }
+                    },
+                    child: Text(loc.translate('save_retry_btn')),
+                  ),
+                ],
+              ),
             ],
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: Text(loc.translate('cancel')),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              try {
-                // Parse dates using the same format as display
-                DateTime parseDate(String input) {
-                  return _dateFormat.parse(input.trim());
-                }
-
-                setState(() {
-                  _currentMrz = MrzData(
-                    documentNumber: docController.text.toUpperCase().trim(),
-                    birthDate: parseDate(dobController.text),
-                    expiryDate: parseDate(expController.text),
-                    personalNumber: _currentMrz.personalNumber,
-                    nationality: natController.text.toUpperCase().trim(),
-                    sex: _currentMrz.sex,
-                  );
-                  _error = null;
-                  _showEditButton = false;
-                });
-                Navigator.pop(ctx);
-              } catch (e) {
-                ScaffoldMessenger.of(ctx).showSnackBar(
-                  SnackBar(content: Text(loc.translate('invalid_date_format'))),
-                );
-              }
-            },
-            child: Text(loc.translate('save_retry_btn')),
-          ),
-        ],
       ),
     );
   }

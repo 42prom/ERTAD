@@ -125,9 +125,40 @@ class _TasksTabScreenState extends ConsumerState<TasksTabScreen> {
     });
     final controller = ref.watch(tabScrollRegistryProvider).controllerFor(3);
 
+    String eventRsvpStatus(Map<String, dynamic> ev) {
+      final myRsvp = ev['myRsvp'];
+      return myRsvp is Map
+          ? (myRsvp['status']?.toString() ?? '').toLowerCase()
+          : '';
+    }
+
+    final myWorkIds = <String>{
+      for (final w in session.myWorkItems)
+        if ((w['id']?.toString() ?? '').isNotEmpty) w['id'].toString(),
+    };
+    final newWorkItems = session.liveWorkItems
+        .where((w) {
+          final id = w['id']?.toString() ?? '';
+          if (id.isNotEmpty && myWorkIds.contains(id)) return false;
+          final st = (w['myStatus']?.toString() ?? '').toLowerCase();
+          return !const {
+            'applied',
+            'reserved',
+            'assigned',
+            'in_progress',
+            'submitted',
+            'verified',
+          }.contains(st);
+        })
+        .toList(growable: false);
+    final newEventsCount = session.liveEvents
+        .where((ev) => eventRsvpStatus(ev).isEmpty)
+        .length;
+
     final segmentItems = <ErtadCategoryItem>[
       ErtadCategoryItem(
         label: shellTr(context, 'tasks_tab_new', fallback: 'New'),
+        badgeCount: newWorkItems.length + newEventsCount,
       ),
       ErtadCategoryItem(
         label: shellTr(
@@ -135,12 +166,13 @@ class _TasksTabScreenState extends ConsumerState<TasksTabScreen> {
           'tasks_tab_in_progress',
           fallback: 'In progress',
         ),
-        badgeCount: session.myWorkItems.length,
       ),
       ErtadCategoryItem(
         label: shellTr(context, 'tasks_tab_completed', fallback: 'Completed'),
       ),
-      if (session.isGroupManager)
+      if (session.isGroupManager &&
+          (!session.isLiveConnected ||
+              session.m4AssuranceLevel == 'biometric_verified'))
         ErtadCategoryItem(
           label: shellTr(context, 'tasks_tab_review', fallback: 'Review'),
           badgeCount: session.reviewWorkItems.length,
@@ -159,15 +191,8 @@ class _TasksTabScreenState extends ConsumerState<TasksTabScreen> {
       return hay.contains(normalizedQuery);
     }
 
-    String eventRsvpStatus(Map<String, dynamic> ev) {
-      final myRsvp = ev['myRsvp'];
-      return myRsvp is Map
-          ? (myRsvp['status']?.toString() ?? '').toLowerCase()
-          : '';
-    }
-
     final List<Map<String, dynamic>> rawWorkList = switch (activeSegment) {
-      0 => session.liveWorkItems,
+      0 => newWorkItems,
       1 => session.myWorkItems,
       2 => session.historyWorkItems,
       3 => session.reviewWorkItems,
@@ -221,18 +246,37 @@ class _TasksTabScreenState extends ConsumerState<TasksTabScreen> {
           selectedIndex: activeSegment,
           onSelected: (i) => setState(() => _segment = i),
         ),
-        if ((session.canCreateWork || session.isGroupManager) &&
+        if (session.canCreateWork &&
+            (!session.isLiveConnected ||
+                session.m4AssuranceLevel == 'biometric_verified') &&
             session.isLiveConnected &&
             !session.activeOrgId.startsWith('org-')) ...[
           const SizedBox(height: 12),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton.tonalIcon(
-              onPressed: _createTask,
-              icon: const Icon(Icons.add_task_rounded, size: 18),
-              label: Text(
-                shellTr(context, 'mgr_create_task_btn', fallback: 'New task'),
-              ),
+          ErtadCompactActionPill(
+            onPressed: _createTask,
+            icon: Icons.add_task_rounded,
+            label: shellTr(context, 'mgr_create_task_btn', fallback: 'New task'),
+          ),
+        ] else if (totalVisible > 0 &&
+            session.isLiveConnected &&
+            session.m4AssuranceLevel != 'biometric_verified') ...[
+          const SizedBox(height: 12),
+          ErtadStateBanner(
+            icon: Icons.verified_user_outlined,
+            tone: ErtadTone.primary,
+            message: shellTr(
+              context,
+              'zt_banner_home',
+              fallback:
+                  'Complete eID biometric verification to unlock chats, voting, and tasks.',
+            ),
+            actionLabel: shellTr(
+              context,
+              'profile_verify_cta',
+              fallback: 'Verify identity',
+            ),
+            onAction: () => Navigator.of(context, rootNavigator: true).push(
+              MaterialPageRoute<void>(builder: (_) => const IntroScreen()),
             ),
           ),
         ],
@@ -440,34 +484,39 @@ class _TasksTabScreenState extends ConsumerState<TasksTabScreen> {
                               style: Theme.of(context).textTheme.bodySmall,
                             ),
                           ],
-                          const SizedBox(height: 8),
-                          Wrap(
-                            spacing: 6,
-                            runSpacing: 4,
-                            children: [
-                              ErtadStatusPill(
-                                label: shellTr(
-                                  context,
-                                  'prio_${priority.toLowerCase()}',
-                                  fallback: priority,
-                                ),
-                                icon: Icons.flag_outlined,
-                                tone: priority == 'urgent'
-                                    ? ErtadTone.danger
-                                    : priority == 'high'
-                                    ? ErtadTone.warning
-                                    : ErtadTone.secondary,
-                              ),
-                              if (myStatus != null && myStatus.isNotEmpty)
-                                ErtadStatusPill(
-                                  label: _localizedWorkStatus(
-                                    context,
-                                    myStatus,
+                          if (priority == 'urgent' ||
+                              priority == 'high' ||
+                              (myStatus != null && myStatus.isNotEmpty)) ...[
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              children: [
+                                if (priority == 'urgent' || priority == 'high')
+                                  ErtadStatusPill(
+                                    label: shellTr(
+                                      context,
+                                      'prio_${priority.toLowerCase()}',
+                                      fallback: priority,
+                                    ),
+                                    icon: priority == 'urgent'
+                                        ? Icons.local_fire_department_rounded
+                                        : Icons.bolt_rounded,
+                                    tone: priority == 'urgent'
+                                        ? ErtadTone.danger
+                                        : ErtadTone.warning,
                                   ),
-                                  tone: ErtadTone.primary,
-                                ),
-                            ],
-                          ),
+                                if (myStatus != null && myStatus.isNotEmpty)
+                                  ErtadStatusPill(
+                                    label: _localizedWorkStatus(
+                                      context,
+                                      myStatus,
+                                    ),
+                                    tone: ErtadTone.primary,
+                                  ),
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                     ),

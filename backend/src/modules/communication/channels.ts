@@ -11,9 +11,13 @@ import { ReviewError } from '../governance/reviews';
 import { publishRealtimeSignal } from './realtime';
 import { createEvidenceStore, type EvidenceStore } from '../work/evidence';
 import {
-  materialFormat,
   MAX_MATERIAL_BYTES,
+  MAX_VIDEO_BYTES,
   normalizeMaterial,
+  normalizeMediaImageWebp,
+  richMediaFormat,
+  sendRangeMediaResponse,
+  validateVideoMedia,
 } from '../work/attachmentNormalizer';
 const uuid = z.string().uuid(),
   org = z.object({ organizationId: uuid }),
@@ -254,17 +258,35 @@ export async function channelAttachmentUpload(
   const parsed = attachmentUploadSchema.safeParse(input);
   if (!parsed.success) throw new ReviewError(400, 'INVALID_REQUEST');
   const scope = parsed.data;
-  const format = materialFormat(body, contentType);
+  const format = richMediaFormat(body, contentType);
   const bytes = body as Buffer;
+  const mediaType =
+    format === 'pdf'
+      ? 'application/pdf'
+      : format === 'video'
+        ? validateVideoMedia(bytes, contentType)
+        : 'image/webp';
   const reserveArgs = {
     ...scope,
     sourceDigest: digest(bytes),
     bytes: bytes.length,
-    mediaType: format === 'pdf' ? 'application/pdf' : 'image/png',
+    mediaType,
   };
   const reserved = (await channelAttachmentDb(session, 'attachment_reserve', reserveArgs)).data;
   if (reserved.state === 'ready') return { id: reserved.id, mediaType: reserveArgs.mediaType };
-  const normalized = await normalizeMaterial(bytes, format);
+  let normalized: Buffer;
+  let width: number | undefined;
+  let height: number | undefined;
+  if (format === 'image') {
+    const out = await normalizeMediaImageWebp(bytes);
+    normalized = out.bytes;
+    width = out.width;
+    height = out.height;
+  } else if (format === 'pdf') {
+    normalized = await normalizeMaterial(bytes, 'pdf');
+  } else {
+    normalized = bytes;
+  }
   await channelAttachmentDb(session, 'attachment_reserve', reserveArgs, async (current) => {
     if (current.state !== 'ready') {
       await store.put(channelObjectKey(scope.organizationId, scope.id, current.id), normalized);
@@ -276,6 +298,8 @@ export async function channelAttachmentUpload(
       attachmentId: reserved.id,
       digest: digest(normalized),
       bytes: normalized.length,
+      ...(width !== undefined ? { width } : {}),
+      ...(height !== undefined ? { height } : {}),
     })
   ).data;
   return ready;
@@ -294,14 +318,14 @@ export async function channelAttachmentDownload(
     if (rawBytes.length !== record.bytes || digest(rawBytes) !== record.digest) {
       throw new Error('Channel attachment integrity check failed');
     }
-    materialFormat(rawBytes, record.mediaType);
+    richMediaFormat(rawBytes, record.mediaType);
     return rawBytes;
   });
   return { bytes: result.bytes as Buffer, mediaType: result.data.mediaType as string };
 }
 
 export function createChannelRouter(
-  storeFactory = () => createEvidenceStore(process.env, MAX_MATERIAL_BYTES)
+  storeFactory = () => createEvidenceStore(process.env, MAX_VIDEO_BYTES)
 ): Router {
   const router = Router();
   let store: EvidenceStore | undefined;
@@ -357,8 +381,16 @@ export function createChannelRouter(
     '/attachment',
     requireAdminCsrf,
     raw({
-      type: ['image/png', 'image/jpeg', 'application/pdf'],
-      limit: MAX_MATERIAL_BYTES,
+      type: [
+        'image/png',
+        'image/jpeg',
+        'image/webp',
+        'application/pdf',
+        'video/mp4',
+        'video/webm',
+        'video/quicktime',
+      ],
+      limit: MAX_VIDEO_BYTES,
       inflate: false,
     }),
     async (req, res, next) => {
@@ -382,15 +414,7 @@ export function createChannelRouter(
   router.get('/attachment/download', async (req, res, next) => {
     try {
       const file = await channelAttachmentDownload(req.adminSession!, req.query, storage());
-      res
-        .set({
-          'Cache-Control': 'no-store',
-          'Content-Type': 'application/octet-stream',
-          'Content-Disposition': `attachment; filename="channel-attachment.${file.mediaType === 'application/pdf' ? 'pdf' : 'png'}"`,
-          'X-Content-Type-Options': 'nosniff',
-          'Content-Security-Policy': "sandbox; default-src 'none'",
-        })
-        .send(file.bytes);
+      sendRangeMediaResponse(req, res, file);
     } catch (e) {
       next(e);
     }

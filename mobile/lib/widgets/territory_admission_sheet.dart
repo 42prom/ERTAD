@@ -9,6 +9,8 @@ import '../core/state/shell_providers.dart';
 import '../core/theme/ertad_theme.dart';
 import '../core/widgets/ertad_ui.dart';
 import '../services/localization_service.dart';
+import '../services/storage_service.dart';
+import 'region_selection_sheet.dart';
 
 Future<void> showTerritoryAdmissionSheet(BuildContext context) {
   return showModalBottomSheet<void>(
@@ -99,14 +101,51 @@ class _TerritoryAdmissionSheetState
           .whereType<Map>()
           .map(Map<String, dynamic>.from)
           .toList(growable: false);
+      final session = ref.read(shellSessionProvider);
+      final savedCode =
+          session.memberProfile?['regionCode']?.toString().trim() ?? '';
+      final localCode =
+          savedCode.isNotEmpty
+              ? savedCode
+              : (await StorageService().getMemberRegionCode(
+                      session.memberNamespace,
+                    ) ??
+                    '');
+      String? preselectedRegionId;
+      if (localCode.isNotEmpty) {
+        final regObj = kGeorgianRegions.where(
+          (r) => r.code.toUpperCase() == localCode.toUpperCase(),
+        );
+        final targetKa = regObj.isNotEmpty ? regObj.first.nameKa.toLowerCase() : '';
+        final targetEn = regObj.isNotEmpty ? regObj.first.nameEn.toLowerCase() : '';
+        for (final area in items) {
+          if (area['kind'] != 'region') continue;
+          final aCode = area['code']?.toString().toUpperCase() ?? '';
+          final aKa = area['nameKa']?.toString().toLowerCase() ?? '';
+          final aEn = area['nameEn']?.toString().toLowerCase() ?? '';
+          if (aCode == localCode.toUpperCase() ||
+              (targetKa.isNotEmpty && aKa == targetKa) ||
+              (targetEn.isNotEmpty && aEn == targetEn)) {
+            preselectedRegionId = area['id']?.toString();
+            break;
+          }
+        }
+      }
+      if (!mounted) return;
       setState(() {
         _areas = items;
         _organizations = orgs;
         if (orgs.isNotEmpty && _selectedOrganizationId == null) {
           _selectedOrganizationId = orgs.first['id']?.toString();
         }
+        if (_selectedRegionId == null && preselectedRegionId != null) {
+          _selectedRegionId = preselectedRegionId;
+        }
         _loadingCatalogue = false;
       });
+      if (_selectedRegionId != null) {
+        await _loadGroups();
+      }
     } on MobileApiException catch (e) {
       if (!mounted) return;
       setState(() {
@@ -222,6 +261,26 @@ class _TerritoryAdmissionSheetState
     }
   }
 
+  String? _canonicalRegionCodeForId(String? areaId) {
+    if (areaId == null || areaId.isEmpty) return null;
+    for (final area in _areas) {
+      if (area['id']?.toString() != areaId) continue;
+      final rawCode = area['code']?.toString().trim() ?? '';
+      final aKa = area['nameKa']?.toString().trim().toLowerCase() ?? '';
+      final aEn = area['nameEn']?.toString().trim().toLowerCase() ?? '';
+      for (final reg in kGeorgianRegions) {
+        if ((rawCode.isNotEmpty &&
+                reg.code.toUpperCase() == rawCode.toUpperCase()) ||
+            (aKa.isNotEmpty && reg.nameKa.toLowerCase() == aKa) ||
+            (aEn.isNotEmpty && reg.nameEn.toLowerCase() == aEn)) {
+          return reg.code;
+        }
+      }
+      if (rawCode.isNotEmpty) return rawCode.toUpperCase();
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = context.ertad;
@@ -265,26 +324,21 @@ class _TerritoryAdmissionSheetState
               )
             else ...[
               if (_organizations.length > 1) ...[
-                DropdownButtonFormField<String>(
+                ErtadSelectField<String?>(
                   key: ValueKey('org_${_selectedOrganizationId ?? 'none'}'),
-                  initialValue: _selectedOrganizationId,
-                  decoration: InputDecoration(
-                    labelText: shellTr(
-                      context,
-                      'territory_select_org',
-                      fallback: 'Organization',
-                    ),
-                    filled: true,
-                    fillColor: p.elevated,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
+                  label: shellTr(
+                    context,
+                    'territory_select_org',
+                    fallback: 'Organization',
                   ),
-                  items: _organizations
+                  value: _selectedOrganizationId,
+                  hasSelection: _selectedOrganizationId != null,
+                  sheetIcon: Icons.apartment_rounded,
+                  options: _organizations
                       .map(
-                        (org) => DropdownMenuItem<String>(
+                        (org) => ErtadSelectOption<String?>(
                           value: org['id']?.toString(),
-                          child: Text(org['name']?.toString() ?? 'ERTAD'),
+                          label: org['name']?.toString() ?? 'ERTAD',
                         ),
                       )
                       .toList(growable: false),
@@ -300,26 +354,27 @@ class _TerritoryAdmissionSheetState
                 ),
                 const SizedBox(height: 10),
               ],
-              DropdownButtonFormField<String>(
+              ErtadSelectField<String?>(
                 key: ValueKey('region_${_selectedRegionId ?? 'none'}'),
-                initialValue: _selectedRegionId,
-                decoration: InputDecoration(
-                  labelText: shellTr(
-                    context,
-                    'territory_select_region',
-                    fallback: 'Region / city',
-                  ),
-                  filled: true,
-                  fillColor: p.elevated,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
+                label: shellTr(
+                  context,
+                  'territory_select_region',
+                  fallback: 'Region / city',
                 ),
-                items: regions
+                hintText: shellTr(
+                  context,
+                  'territory_select_region',
+                  fallback: 'Region / city',
+                ),
+                value: _selectedRegionId,
+                hasSelection: _selectedRegionId != null,
+                sheetIcon: Icons.map_outlined,
+                searchHint: shellTr(context, 'search', fallback: 'Search'),
+                options: regions
                     .map(
-                      (r) => DropdownMenuItem<String>(
+                      (r) => ErtadSelectOption<String?>(
                         value: r['id']?.toString(),
-                        child: Text(_areaLabel(r)),
+                        label: _areaLabel(r),
                       ),
                     )
                     .toList(growable: false),
@@ -336,38 +391,32 @@ class _TerritoryAdmissionSheetState
               ),
               if (localities.isNotEmpty) ...[
                 const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
+                ErtadSelectField<String?>(
                   key: ValueKey(
                     'loc_${_selectedRegionId}_${_selectedLocalityId ?? 'all'}',
                   ),
-                  initialValue: _selectedLocalityId,
-                  decoration: InputDecoration(
-                    labelText: shellTr(
-                      context,
-                      'territory_select_locality',
-                      fallback: 'Municipality / district (optional)',
-                    ),
-                    filled: true,
-                    fillColor: p.elevated,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
+                  label: shellTr(
+                    context,
+                    'territory_select_locality',
+                    fallback: 'Municipality / district (optional)',
                   ),
-                  items: [
-                    DropdownMenuItem<String>(
+                  value: _selectedLocalityId,
+                  hasSelection: true,
+                  sheetIcon: Icons.location_on_outlined,
+                  searchHint: shellTr(context, 'search', fallback: 'Search'),
+                  options: [
+                    ErtadSelectOption<String?>(
                       value: null,
-                      child: Text(
-                        shellTr(
-                          context,
-                          'territory_all_areas',
-                          fallback: 'All districts in region',
-                        ),
+                      label: shellTr(
+                        context,
+                        'territory_all_areas',
+                        fallback: 'All districts in region',
                       ),
                     ),
                     ...localities.map(
-                      (loc) => DropdownMenuItem<String>(
+                      (loc) => ErtadSelectOption<String?>(
                         value: loc['id']?.toString(),
-                        child: Text(_areaLabel(loc)),
+                        label: _areaLabel(loc),
                       ),
                     ),
                   ],
@@ -417,17 +466,66 @@ class _TerritoryAdmissionSheetState
                     : _groups.isEmpty
                     ? Padding(
                         padding: const EdgeInsets.symmetric(vertical: 20),
-                        child: Text(
-                          shellTr(
-                            context,
-                            'territory_no_groups',
-                            fallback:
-                                'No published groups accepting admission requests in this area yet.',
-                          ),
-                          textAlign: TextAlign.center,
-                          style: Theme.of(
-                            context,
-                          ).textTheme.bodyMedium?.copyWith(color: p.muted),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              shellTr(
+                                context,
+                                'territory_no_groups',
+                                fallback:
+                                    'No published groups accepting admission requests in this area yet.',
+                              ),
+                              textAlign: TextAlign.center,
+                              style: Theme.of(
+                                context,
+                              ).textTheme.bodyMedium?.copyWith(color: p.muted),
+                            ),
+                            if (_canonicalRegionCodeForId(_selectedRegionId) !=
+                                null) ...[
+                              const SizedBox(height: 12),
+                              FilledButton.tonalIcon(
+                                onPressed: () async {
+                                  final code = _canonicalRegionCodeForId(
+                                    _selectedRegionId,
+                                  );
+                                  if (code == null) return;
+                                  HapticFeedback.selectionClick();
+                                  try {
+                                    await ref
+                                        .read(shellSessionProvider.notifier)
+                                        .updateMemberRegion(regionCode: code);
+                                    if (!context.mounted) return;
+                                    ref
+                                        .read(ertadFeedbackProvider.notifier)
+                                        .showSuccess(
+                                          shellTr(
+                                            context,
+                                            'profile_region_saved',
+                                            fallback: 'Region saved',
+                                          ),
+                                        );
+                                  } catch (err) {
+                                    if (!context.mounted) return;
+                                    ref
+                                        .read(ertadFeedbackProvider.notifier)
+                                        .showError(err);
+                                  }
+                                },
+                                icon: const Icon(
+                                  Icons.bookmark_added_outlined,
+                                  size: 18,
+                                ),
+                                label: Text(
+                                  shellTr(
+                                    context,
+                                    'territory_save_my_region',
+                                    fallback: 'Save as my region',
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       )
                     : ListView.separated(

@@ -58,6 +58,7 @@ export default function WorkFunding({
     [referenceId, setReferenceId] = useState(""),
     [childId, setChildId] = useState("");
   const [pledgeId, setPledgeId] = useState("");
+  const [confirmWithdrawPledgeId, setConfirmWithdrawPledgeId] = useState<string | null>(null);
   const [attachment, setAttachment] = useState<{
     id: string;
     name: string;
@@ -395,23 +396,43 @@ export default function WorkFunding({
                 {t("დარჩენილია", "Remaining")}: {money(p.remaining)}
               </span>
               <code className="break-all">{p.id}</code>
-              {!p.withdrawn && p.remaining !== "0" && (
-                <Button
-                  variant="secondary"
-                  disabled={locked}
-                  onClick={() =>
-                    void send({
-                      operation: "withdraw_pledge",
-                      organizationId,
-                      key: crypto.randomUUID(),
-                      workId: d.id,
-                      pledgeId: p.id,
-                    })
-                  }
-                >
-                  {t("გამოთხოვა", "Withdraw pledge")}
-                </Button>
-              )}
+              {!p.withdrawn &&
+                p.remaining !== "0" &&
+                (confirmWithdrawPledgeId === p.id ? (
+                  <div className="flex flex-wrap gap-2">
+                    <Button
+                      variant="danger"
+                      disabled={locked}
+                      onClick={() => {
+                        setConfirmWithdrawPledgeId(null);
+                        void send({
+                          operation: "withdraw_pledge",
+                          organizationId,
+                          key: crypto.randomUUID(),
+                          workId: d.id,
+                          pledgeId: p.id,
+                        });
+                      }}
+                    >
+                      {t("გამოთხოვის დადასტურება", "Confirm withdraw")}
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      disabled={locked}
+                      onClick={() => setConfirmWithdrawPledgeId(null)}
+                    >
+                      {t("გაუქმება", "Cancel")}
+                    </Button>
+                  </div>
+                ) : (
+                  <Button
+                    variant="secondary"
+                    disabled={locked}
+                    onClick={() => setConfirmWithdrawPledgeId(p.id)}
+                  >
+                    {t("გამოთხოვა", "Withdraw pledge")}
+                  </Button>
+                ))}
             </div>
           ))}
         </section>

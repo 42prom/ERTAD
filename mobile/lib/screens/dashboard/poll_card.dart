@@ -32,21 +32,17 @@ class PollCard extends StatelessWidget {
   final Poll poll;
   final VoidCallback? onVoteComplete;
   final bool compact;
+  final bool showTypeBadge;
 
   const PollCard({
     super.key,
     required this.poll,
     this.onVoteComplete,
     this.compact = false,
+    this.showTypeBadge = true,
   });
 
-  bool get _isEnded {
-    final raw = poll.endAt;
-    if (raw == null || raw.isEmpty) return false;
-    final parsed = DateTime.tryParse(raw);
-    if (parsed == null) return false;
-    return !parsed.isAfter(DateTime.now().toUtc());
-  }
+  bool get _isEnded => poll.isClosed;
 
   @override
   Widget build(BuildContext context) {
@@ -154,13 +150,15 @@ class PollCard extends StatelessWidget {
                 iconSize: 19,
                 radius: 11,
               ),
-              const SizedBox(width: 10),
-              ErtadStatusPill(
-                label: poll.type.isEmpty
-                    ? ''
-                    : locService.translate(poll.type.toLowerCase()),
-                tone: typeTone,
-              ),
+              if (showTypeBadge) ...[
+                const SizedBox(width: 10),
+                ErtadStatusPill(
+                  label: poll.type.isEmpty
+                      ? ''
+                      : locService.translate(poll.type.toLowerCase()),
+                  tone: typeTone,
+                ),
+              ],
               const Spacer(),
               if (poll.endAt != null) ...[
                 Icon(Icons.schedule_rounded, size: 14, color: p.muted),

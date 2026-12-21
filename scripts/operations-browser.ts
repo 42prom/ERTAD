@@ -63,6 +63,8 @@ export async function verifyOperationsBrowser(
       await context.route("**/api/**", async (route) => {
         const u = new URL(route.request().url());
         if (!u.pathname.startsWith("/api/")) return route.continue();
+        if (u.pathname === "/api/v1/admin/stream")
+          return route.fulfill({ status: 204, body: "" });
         try {
           await route.fulfill({
             response: await route.fetch({
@@ -98,10 +100,12 @@ export async function verifyOperationsBrowser(
           })
           .click();
         await expect(
-          page.getByRole("link", { name: "Tasks", exact: true }),
+          page.getByRole("link", { name: "Tasks & Events", exact: true }),
         ).toBeVisible();
         if (phase === 0) {
-          await page.getByRole("link", { name: "Tasks", exact: true }).click();
+          await page
+            .getByRole("link", { name: "Tasks & Events", exact: true })
+            .click();
           await page
             .getByRole("button", { name: "New task", exact: true })
             .click();
@@ -154,6 +158,7 @@ export async function verifyOperationsBrowser(
           ).toBeVisible();
           await layout(page);
         } else if (phase === 1) {
+          await page.getByRole("link", { name: "Requests", exact: true }).click();
           await page.getByRole("link", { name: "Approvals", exact: true }).click();
           await page.locator(`[data-proposal-id="${funding}"] button`).click();
           await page
@@ -169,7 +174,9 @@ export async function verifyOperationsBrowser(
           await page
             .getByRole("button", { name: "Mark as read", exact: true })
             .click();
-          await page.getByRole("link", { name: "Tasks", exact: true }).click();
+          await page
+            .getByRole("link", { name: "Tasks & Events", exact: true })
+            .click();
           await page
             .getByRole("button", { name: new RegExp("^" + title) })
             .click();
@@ -200,6 +207,7 @@ export async function verifyOperationsBrowser(
             .id;
           await layout(page);
         } else {
+          await page.getByRole("link", { name: "Requests", exact: true }).click();
           await page.getByRole("link", { name: "Approvals", exact: true }).click();
           await page.locator(`[data-proposal-id="${rule}"] button`).click();
           await page

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -10,8 +11,10 @@ import '../../config/app_config.dart';
 import '../../models/poll.dart';
 import '../../services/notification_service.dart';
 import '../../services/storage_service.dart';
+import '../network/media_cache_service.dart';
 import '../network/mobile_api_client.dart';
 import '../network/mobile_mappers.dart';
+import '../network/mobile_realtime_stream.dart';
 import 'offline_action_queue.dart';
 
 /// User-controlled profile visibility mode within a visible scope.
@@ -186,6 +189,8 @@ class ShellSessionState {
   bool get hasOrganization =>
       activeOrgId.isNotEmpty && organizations.any((o) => o.id == activeOrgId);
 
+  bool get isBiometricGateCleared => m4AssuranceLevel == 'biometric_verified';
+
   String get memberNamespace => memberId.isNotEmpty ? memberId : 'default';
 
   OrgContextSummary get activeOrg => organizations.firstWhere(
@@ -196,7 +201,10 @@ class ShellSessionState {
   );
 
   bool get isGroupManager =>
-      hasManagerAuthority || devPersona == DevPersona.groupManager;
+      hasManagerAuthority ||
+      (!kReleaseMode &&
+          devPersona == DevPersona.groupManager &&
+          (!isLiveConnected || AppConfig.devWorkspace));
 
   List<GroupContextSummary> get activeOrgGroups => groups
       .where((g) => g.organizationId == activeOrgId)
@@ -385,13 +393,21 @@ Future<String?> _defaultPushTokenResolver({
 class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
   static const String _activeOrgPrefPrefix = 'ertad_active_org_id_';
   static const String _activeGroupPrefPrefix = 'ertad_active_group_id_';
+  static const String _lastMemberIdPrefKey = 'ertad_last_member_id';
   final MobileApiClient _api;
   final PushTokenResolver _pushTokenResolver;
+  late final MobileRealtimeStream _realtime;
   StreamSubscription<String>? _tokenRefreshSub;
+  StreamSubscription<MobileRealtimeSignal>? _realtimeSub;
+  Timer? _realtimeDebounce;
+  final Set<String> _pendingTopics = <String>{};
+  DateTime? _lastTabSyncAt;
   bool _refreshing = false;
   bool _pendingRefresh = false;
   int _contextGeneration = 0;
   String? _capabilitiesOrgId;
+
+  Stream<MobileRealtimeSignal> get realtimeSignals => _realtime.signals;
 
   ShellSessionNotifier(
     this._api, {
@@ -400,6 +416,11 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
     Stream<String>? pushTokenRefreshStream,
   }) : _pushTokenResolver = pushTokenResolver ?? _defaultPushTokenResolver,
        super(const ShellSessionState()) {
+    _realtime = MobileRealtimeStream(
+      baseUrl: AppConfig.apiBaseUrl,
+      tokenProvider: _api.getSessionToken,
+    );
+    _realtimeSub = _realtime.signals.listen(_onRealtimeSignal);
     _api.onUnauthorized = () {
       handleSessionExpired().ignore();
     };
@@ -428,11 +449,75 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
 
   @override
   void dispose() {
+    _realtimeDebounce?.cancel();
+    _realtimeSub?.cancel();
+    _realtime.dispose();
     _tokenRefreshSub?.cancel();
     if (_api.onUnauthorized != null) {
       _api.onUnauthorized = null;
     }
     super.dispose();
+  }
+
+  void _syncRealtimeConnection() {
+    if (state.isAuthenticated &&
+        state.isLiveConnected &&
+        state.isBiometricGateCleared &&
+        !state.isOffline) {
+      if (!_realtime.isConnected) {
+        _realtime.start();
+      }
+    } else {
+      _realtime.disconnect();
+    }
+  }
+
+  void pauseRealtime() => _realtime.pause();
+
+  void resumeRealtime() {
+    if (state.isAuthenticated &&
+        state.isLiveConnected &&
+        state.isBiometricGateCleared) {
+      _realtime.resume();
+      refreshChannelsAndInbox().ignore();
+    }
+  }
+
+  /// Throttled lightweight sync on tab switch when SSE is unavailable (e.g. unverified hybrid mode).
+  void maybeRefreshOnTabSwitch() {
+    if (!state.isAuthenticated || !state.isLiveConnected) return;
+    if (state.isBiometricGateCleared && _realtime.isConnected) return;
+    final now = DateTime.now();
+    if (_lastTabSyncAt != null &&
+        now.difference(_lastTabSyncAt!) < const Duration(seconds: 15)) {
+      return;
+    }
+    _lastTabSyncAt = now;
+    refreshWorkspace().ignore();
+  }
+
+  void _onRealtimeSignal(MobileRealtimeSignal signal) {
+    if (!mounted || !state.isAuthenticated) return;
+    if (signal.organizationId != null &&
+        state.activeOrgId.isNotEmpty &&
+        signal.organizationId != state.activeOrgId) {
+      return;
+    }
+    _pendingTopics.add(signal.topic);
+    _realtimeDebounce?.cancel();
+    _realtimeDebounce = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted) return;
+      final topics = Set<String>.from(_pendingTopics);
+      _pendingTopics.clear();
+      if (topics.contains('decision') ||
+          topics.contains('work') ||
+          topics.contains('review') ||
+          topics.contains('membership')) {
+        refreshWorkspace().ignore();
+      } else if (topics.contains('channel') || topics.contains('inbox')) {
+        refreshChannelsAndInbox().ignore();
+      }
+    });
   }
 
   static String _modeToWire(PrivacyDisclosureLevel level) {
@@ -452,6 +537,9 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
   Future<void> resetLocalAccountState({bool logoutServer = false}) async {
     _contextGeneration++;
     _capabilitiesOrgId = null;
+    _realtimeDebounce?.cancel();
+    _pendingTopics.clear();
+    _realtime.disconnect();
     if (logoutServer) {
       await _api.logout();
       try {
@@ -463,12 +551,15 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
     try {
       await StorageService().clearAccountIdentity();
       await OfflineActionQueue().clearAllNamespaces();
+      await MediaCacheService.instance.clearAll();
       final prefs = await SharedPreferences.getInstance();
       for (final key in prefs.getKeys().toList()) {
         if (key == 'ertad_active_org_id' ||
+            key == _lastMemberIdPrefKey ||
             key.startsWith(_activeOrgPrefPrefix) ||
             key.startsWith(_activeGroupPrefPrefix) ||
             key.startsWith('ertad_offline_cache_') ||
+            key.startsWith('ertad_feed_cache_') ||
             key.startsWith('ertad_vote_receipt_')) {
           await prefs.remove(key);
         }
@@ -501,10 +592,19 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       );
       return;
     }
+    String restoredMemberId = state.memberId;
+    if (restoredMemberId.isEmpty) {
+      try {
+        final prefs = await SharedPreferences.getInstance();
+        restoredMemberId =
+            prefs.getString(_lastMemberIdPrefKey)?.trim() ?? '';
+      } catch (_) {}
+    }
     state = state.copyWith(
       isAuthenticated: true,
       isLoading: true,
       isOffline: false,
+      memberId: restoredMemberId.isNotEmpty ? restoredMemberId : state.memberId,
     );
     await refreshWorkspace();
     if (mounted) {
@@ -566,6 +666,12 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
     try {
       final loginRes = await _api.loginWithGoogle(idToken, emailHint: emailHint);
       final memberId = loginRes['memberId']?.toString().trim() ?? '';
+      if (memberId.isNotEmpty) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_lastMemberIdPrefKey, memberId);
+        } catch (_) {}
+      }
       state = state.copyWith(
         isAuthenticated: true,
         hasHydratedSession: true,
@@ -584,7 +690,10 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
   }
 
   /// Connects using a local development persona session and loads real database state.
-  Future<void> connectDevSession({DevPersona? targetPersona}) async {
+  Future<void> connectDevSession({
+    DevPersona? targetPersona,
+    bool rethrowOnError = false,
+  }) async {
     final desired = targetPersona ?? state.devPersona;
     await resetLocalAccountState(logoutServer: false);
     state = state.copyWith(
@@ -614,6 +723,12 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       );
 
       await _api.devLogin(chosen.id);
+      if (chosen.memberId.isNotEmpty) {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_lastMemberIdPrefKey, chosen.memberId);
+        } catch (_) {}
+      }
       state = state.copyWith(
         isAuthenticated: true,
         hasHydratedSession: true,
@@ -634,6 +749,7 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
         hasHydratedSession: true,
         isLiveConnected: false,
       );
+      if (rethrowOnError) rethrow;
     }
   }
 
@@ -741,7 +857,8 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
           ((boot['reviews'] as List?)?.isNotEmpty ?? false) ||
           (((summary['pendingReviews'] as num?)?.toInt() ?? 0) > 0);
       final bool effectiveManager =
-          hasServerManager || state.devPersona == DevPersona.groupManager;
+          hasServerManager ||
+          (AppConfig.devWorkspace && state.devPersona == DevPersona.groupManager);
 
       int unreadCh = 0;
       for (final rawCh in chOrgs) {
@@ -774,11 +891,43 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       bool canCreateDecision = false;
       int liveInboxUnread = (inbox['unread'] as num?)?.toInt() ?? 0;
 
+      Future<Map<String, dynamic>?> fetchM4StatusSafe() async {
+        try {
+          String? deviceId;
+          try {
+            deviceId = await StorageService().getOrCreateInstallationId();
+          } catch (_) {}
+          return await _api.fetchM4Status(deviceId: deviceId);
+        } catch (_) {
+          return null;
+        }
+      }
+
+      Map<String, dynamic>? m4;
+      String resolvedAssuranceLevel = state.m4AssuranceLevel;
+      bool resolvedNeedsSelfieReauth = state.m4NeedsSelfieReauth;
+
       if (orgId.isNotEmpty && !orgId.startsWith('org-')) {
-        final priv = await _api.fetchPrivacy(orgId);
+        final preResults = await Future.wait<Object?>([
+          _api.fetchPrivacy(orgId),
+          fetchM4StatusSafe(),
+        ]);
         if (runGeneration != _contextGeneration) return;
+        final priv = preResults[0] as Map<String, dynamic>;
+        m4 = preResults[1] as Map<String, dynamic>?;
         privacyLevel = _wireToMode(priv['disclosureMode']?.toString());
         displayName = priv['displayName']?.toString();
+
+        resolvedAssuranceLevel = m4 != null
+            ? (m4['assuranceLevel']?.toString() ?? state.m4AssuranceLevel)
+            : state.m4AssuranceLevel;
+        resolvedNeedsSelfieReauth = m4 != null
+            ? m4['needsSelfieReauth'] == true
+            : state.m4NeedsSelfieReauth;
+        final bool biometricReady =
+            m4 == null ||
+            resolvedAssuranceLevel == 'biometric_verified' ||
+            m4['authProfile']?.toString() == 'google_only';
 
         Future<List<Map<String, dynamic>>> allowBiometric403List(
           Future<List<Map<String, dynamic>>> request,
@@ -787,14 +936,18 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
           test: (err) => err is MobileApiException && err.statusCode == 403,
         );
 
-        final bool loadCapabilities = _capabilitiesOrgId != orgId;
+        final String capabilitiesCacheKey =
+            '$orgId:${effectiveManager ? 'mgr' : 'mem'}:$resolvedAssuranceLevel';
+        final bool loadCapabilities = _capabilitiesOrgId != capabilitiesCacheKey;
         bool capabilitiesSucceeded = true;
         Future<List<Map<String, dynamic>>?> optionalCapability(
           Future<List<Map<String, dynamic>>> request,
         ) => request
             .then<List<Map<String, dynamic>>?>((value) => value)
-            .catchError((_) {
-              capabilitiesSucceeded = false;
+            .catchError((err) {
+              if (err is! MobileApiException || err.statusCode != 403) {
+                capabilitiesSucceeded = false;
+              }
               return <Map<String, dynamic>>[];
             });
 
@@ -820,14 +973,18 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
               unitId: resolvedGroupUnitId,
             ),
           ),
-          allowBiometric403List(
-            _api.fetchChannels(
-              organizationId: orgId,
-              view: 'active',
-              kind: 'member_all',
-              unitId: resolvedGroupUnitId,
-            ),
-          ),
+          biometricReady
+              ? allowBiometric403List(
+                  _api.fetchChannels(
+                    organizationId: orgId,
+                    view: 'active',
+                    kind: 'member_all',
+                    unitId: resolvedGroupUnitId,
+                  ),
+                )
+              : Future<List<Map<String, dynamic>>>.value(
+                  const <Map<String, dynamic>>[],
+                ),
           _api
               .fetchInbox(organizationId: orgId, view: 'all')
               .catchError(
@@ -863,9 +1020,13 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
               ? optionalCapability(_api.fetchWorkUnits(organizationId: orgId))
               : Future<List<Map<String, dynamic>>?>.value(null),
           loadCapabilities
-              ? optionalCapability(
-                  _api.fetchChannelUnits(organizationId: orgId),
-                )
+              ? (biometricReady
+                    ? optionalCapability(
+                        _api.fetchChannelUnits(organizationId: orgId),
+                      )
+                    : Future<List<Map<String, dynamic>>?>.value(
+                        const <Map<String, dynamic>>[],
+                      ))
               : Future<List<Map<String, dynamic>>?>.value(null),
           loadCapabilities
               ? optionalCapability(
@@ -915,7 +1076,7 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
             ? rawDecisionAudiences.isNotEmpty
             : state.canCreateDecision;
         if (loadCapabilities && capabilitiesSucceeded) {
-          _capabilitiesOrgId = orgId;
+          _capabilitiesOrgId = capabilitiesCacheKey;
         }
         final territoryPayload = results[12] as Map<String, dynamic>;
         pendingAdmissions =
@@ -947,6 +1108,15 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
           }
         }
         unreadCh = channelUnreadSum;
+      } else {
+        m4 = await fetchM4StatusSafe();
+        if (runGeneration != _contextGeneration) return;
+        resolvedAssuranceLevel = m4 != null
+            ? (m4['assuranceLevel']?.toString() ?? state.m4AssuranceLevel)
+            : state.m4AssuranceLevel;
+        resolvedNeedsSelfieReauth = m4 != null
+            ? m4['needsSelfieReauth'] == true
+            : state.m4NeedsSelfieReauth;
       }
 
       final bool hasLiveDomainSnapshot =
@@ -965,13 +1135,17 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
             ev['id']?.toString() ?? '',
       };
       final actedWorkIds = <String>{
-        for (final w in [...workItems, ...myWork])
+        for (final w in myWork)
+          if ((w['id']?.toString() ?? '').isNotEmpty) w['id'].toString(),
+        for (final w in workItems)
           if (const {
             'applied',
             'reserved',
+            'assigned',
+            'in_progress',
             'submitted',
             'verified',
-          }.contains(w['myStatus']?.toString()))
+          }.contains((w['myStatus']?.toString() ?? '').toLowerCase()))
             w['id']?.toString() ?? '',
       };
       final filteredUrgent = hasLiveDomainSnapshot
@@ -1048,17 +1222,6 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       );
 
       final enrichmentResults = await Future.wait<Object?>([
-        () async {
-          try {
-            String? deviceId;
-            try {
-              deviceId = await StorageService().getOrCreateInstallationId();
-            } catch (_) {}
-            return await _api.fetchM4Status(deviceId: deviceId);
-          } catch (_) {
-            return null;
-          }
-        }(),
         orgId.isNotEmpty && !orgId.startsWith('org-')
             ? _api
                   .fetchReferralSummary(organizationId: orgId)
@@ -1076,14 +1239,19 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       ]);
       if (runGeneration != _contextGeneration) return;
 
-      final m4 = enrichmentResults[0] as Map<String, dynamic>?;
-      final refSum = enrichmentResults[1] as Map<String, dynamic>?;
-      final chList = enrichmentResults[2] as List<Map<String, dynamic>>?;
-      final prof = enrichmentResults[3] as Map<String, dynamic>?;
+      final refSum = enrichmentResults[0] as Map<String, dynamic>?;
+      final chList = enrichmentResults[1] as List<Map<String, dynamic>>?;
+      final prof = enrichmentResults[2] as Map<String, dynamic>?;
       final resolvedMemberId =
           prof?['memberId']?.toString().trim().isNotEmpty == true
           ? prof!['memberId'].toString().trim()
           : (state.memberId.isNotEmpty ? state.memberId : 'default');
+      if (resolvedMemberId != 'default') {
+        try {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString(_lastMemberIdPrefKey, resolvedMemberId);
+        } catch (_) {}
+      }
       final queue = OfflineActionQueue(namespace: resolvedMemberId);
       await queue.flushDetailed(_api);
       final qCount = await queue.count();
@@ -1091,9 +1259,7 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
 
       state = state.copyWith(
         memberId: prof?['memberId']?.toString().trim() ?? state.memberId,
-        m4AssuranceLevel: m4 != null
-            ? (m4['assuranceLevel']?.toString() ?? state.m4AssuranceLevel)
-            : state.m4AssuranceLevel,
+        m4AssuranceLevel: resolvedAssuranceLevel,
         m4SodCscaVerified: m4 != null
             ? m4['sodCscaVerified'] == true
             : state.m4SodCscaVerified,
@@ -1103,15 +1269,14 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
         m4DeviceTrusted: m4 != null
             ? m4['deviceTrusted'] != false
             : state.m4DeviceTrusted,
-        m4NeedsSelfieReauth: m4 != null
-            ? m4['needsSelfieReauth'] == true
-            : state.m4NeedsSelfieReauth,
+        m4NeedsSelfieReauth: resolvedNeedsSelfieReauth,
         referralSummary: refSum ?? state.referralSummary,
         notificationChannels: chList ?? state.notificationChannels,
         memberProfile: prof ?? state.memberProfile,
         pendingOfflineActionsCount: qCount,
       );
       await _persistOfflineSnapshot(orgId, resolvedGroupUnitId);
+      _syncRealtimeConnection();
     } catch (err) {
       if (runGeneration != _contextGeneration) return;
       if (err is MobileApiException && err.statusCode == 401) {
@@ -1155,17 +1320,22 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
     final int runGeneration = _contextGeneration;
     try {
       final results = await Future.wait<Object?>([
-        _api
-            .fetchChannels(
-              organizationId: orgId,
-              view: 'active',
-              kind: 'member_all',
-              unitId: state.activeGroupUnitId,
-            )
-            .catchError(
-              (_) => state.liveChannels,
-              test: (err) => err is MobileApiException && err.statusCode == 403,
-            ),
+        state.isBiometricGateCleared
+            ? _api
+                  .fetchChannels(
+                    organizationId: orgId,
+                    view: 'active',
+                    kind: 'member_all',
+                    unitId: state.activeGroupUnitId,
+                  )
+                  .catchError(
+                    (_) => state.liveChannels,
+                    test: (err) =>
+                        err is MobileApiException && err.statusCode == 403,
+                  )
+            : Future<List<Map<String, dynamic>>>.value(
+                const <Map<String, dynamic>>[],
+              ),
         _api.fetchInbox(organizationId: orgId, view: 'all').catchError((_) {
           return <String, dynamic>{
             'items': state.liveInboxItems,
@@ -1420,7 +1590,7 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
   Future<void> setDevPersona(DevPersona persona) async {
     state = state.copyWith(devPersona: persona);
     if (AppConfig.devWorkspace) {
-      await connectDevSession(targetPersona: persona);
+      await connectDevSession(targetPersona: persona, rethrowOnError: true);
     }
   }
 
@@ -1452,6 +1622,29 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
     } catch (_) {
       // Avoid burst-refresh storms on single inbox read acknowledgements.
     }
+  }
+
+  Future<void> markAllInboxRead() async {
+    if (!state.isLiveConnected || state.activeOrgId.startsWith('org-')) return;
+    final unreadItems = state.liveInboxItems
+        .where((e) => e['unread'] == true)
+        .toList(growable: false);
+    if (unreadItems.isEmpty) return;
+    for (final item in unreadItems) {
+      final source = item['source']?.toString() ?? '';
+      final id = item['id']?.toString() ?? '';
+      final version = (item['version'] as num?)?.toInt() ?? 1;
+      if (source.isEmpty || id.isEmpty) continue;
+      try {
+        await _api.markInboxRead(
+          organizationId: state.activeOrgId,
+          source: source,
+          id: id,
+          version: version,
+        );
+      } catch (_) {}
+    }
+    await refreshChannelsAndInbox();
   }
 
   Future<Map<String, dynamic>?> openDirectChat(String peerId) async {
@@ -1540,11 +1733,48 @@ class ShellSessionNotifier extends StateNotifier<ShellSessionState> {
       handle: resolvedHandle,
     );
     state = state.copyWith(notificationChannels: updated);
+    if (channel != 'push' &&
+        resolvedHandle != null &&
+        resolvedHandle.trim().isNotEmpty) {
+      try {
+        await StorageService().saveNotificationHandle(
+          state.memberNamespace,
+          channel,
+          resolvedHandle.trim(),
+        );
+      } catch (_) {}
+    }
   }
 
   Future<void> updateMemberPhone({String? phone, bool clear = false}) async {
     final updated = await _api.updateMemberPhone(phone: phone, clear: clear);
     state = state.copyWith(memberProfile: updated);
+    try {
+      final storage = StorageService();
+      final cleanPhone = phone?.trim() ?? '';
+      if (clear || cleanPhone.isEmpty) {
+        await storage.deleteMemberPhone(state.memberNamespace);
+      } else {
+        await storage.saveMemberPhone(state.memberNamespace, cleanPhone);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> updateMemberRegion({
+    String? regionCode,
+    bool clear = false,
+  }) async {
+    final clean = (clear ? '' : (regionCode ?? '')).trim().toUpperCase();
+    if (state.isLiveConnected) {
+      final updated = await _api.updateMemberRegion(
+        regionCode: clean.isNotEmpty ? clean : null,
+        clear: clear || clean.isEmpty,
+      );
+      state = state.copyWith(memberProfile: updated);
+    }
+    try {
+      await StorageService().saveMemberRegionCode(state.memberNamespace, clean);
+    } catch (_) {}
   }
 
   Future<void> bindGoogleAccount(

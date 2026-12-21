@@ -117,7 +117,7 @@ export default function Workspace() {
           )}
           {decisionContexts.length > 0 && (
             <span className="status-badge">
-              {ka ? "პულები" : "Polls"}
+              {ka ? "კენჭისყრები" : "Polls"}
             </span>
           )}
         </div>
@@ -175,7 +175,7 @@ export default function Workspace() {
               )}
               {decisionContexts.length > 0 && (
                 <Link to="/decisions" className="workspace-kpi-card">
-                  <span>{ka ? "მიმდინარე პულები" : "Open polls"}</span>
+                  <span>{ka ? "მიმდინარე კენჭისყრები" : "Open polls"}</span>
                   <strong>{workspaceSummary.openDecisions}</strong>
                 </Link>
               )}
@@ -251,7 +251,7 @@ export default function Workspace() {
                     />
                     <Bar
                       dataKey="decisions"
-                      name={ka ? "პულები" : "Polls"}
+                      name={ka ? "კენჭისყრები" : "Polls"}
                       fill="var(--warning)"
                       radius={[4, 4, 0, 0]}
                     />
@@ -288,7 +288,7 @@ export default function Workspace() {
                               ? "დავალება"
                               : item.kind === "event"
                                 ? "ღონისძიება"
-                                : "პული"
+                                : "კენჭისყრა"
                             : item.kind}
                         </span>
                         <strong>{item.title}</strong>
@@ -327,7 +327,7 @@ export default function Workspace() {
             )}
             {decisionContexts.length > 0 && (
               <Link className="workspace-primary-action" to="/decisions">
-                {ka ? "პულების მართვა" : "Manage polls"}
+                {ka ? "კენჭისყრების მართვა" : "Manage polls"}
               </Link>
             )}
             {contexts.length > 0 && (

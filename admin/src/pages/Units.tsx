@@ -7,8 +7,10 @@ import Input from "../components/ui/Input";
 import Select from "../components/ui/Select";
 import UnitTerritoryFields, { type TerritoryChoice } from "../components/UnitTerritoryFields";
 import { useConsolePreferences } from "../components/useConsolePreferences";
+import { UnitsHubTabs } from "../components/ConsoleSectionTabs";
+import { StepUpTotpField } from "../components/StepUpTotpField";
+import { stepUpWithOptionalTotp } from "../components/stepUp";
 import { useInboxTarget } from "../components/useInboxTarget";
-import { authApi } from "../api/client";
 import { demoApi } from "../api/demo";
 import { territoryApi, type GroupAdmissionOptions } from "../api/territory";
 import {
@@ -61,6 +63,7 @@ export default function Units() {
   const [name, setName] = useState(""),
     [reason, setReason] = useState(""),
     [password, setPassword] = useState(""),
+    [totpCode, setTotpCode] = useState(""),
     [confirmed, setConfirmed] = useState(false);
   const [demo, setDemo] = useState(false),
     [busy, setBusy] = useState(false),
@@ -197,6 +200,7 @@ export default function Units() {
     setName("");
     setReason("");
     setPassword("");
+    setTotpCode("");
     setConfirmed(false);
     setTerritory({ type: "unclassified", area: "" });
   }
@@ -231,8 +235,9 @@ export default function Units() {
     setNotice("");
     try {
       if (demo) await demoApi.stepUp();
-      else await authApi.stepUp(password);
+      else await stepUpWithOptionalTotp(password, totpCode);
       setPassword("");
+      setTotpCode("");
       await territoryApi.configureGroup({
         organizationId: org,
         unitId: admissionTarget.id,
@@ -298,8 +303,9 @@ export default function Units() {
     setRetry(submission);
     try {
       if (demo) await demoApi.stepUp();
-      else await authApi.stepUp(password);
+      else await stepUpWithOptionalTotp(password, totpCode);
       setPassword("");
+      setTotpCode("");
       if (submission.kind === "propose") await unitApi.propose(submission.data);
       else if (submission.kind === "change")
         await unitApi.change(submission.data);
@@ -394,7 +400,7 @@ export default function Units() {
       memberships: label("Membership records", "წევრობის ჩანაწერები"),
       positions: label("Positions", "თანამდებობები"),
       work: label("Task records", "დავალებების ჩანაწერები"),
-      decisions: label("Poll records", "პოლების ჩანაწერები"),
+      decisions: label("Poll records", "კენჭისყრების ჩანაწერები"),
       channels: label("Channels", "არხები"),
       events: label("Event records", "ღონისძიებები"),
       governance: label("Approval records", "დამტკიცების ჩანაწერები"),
@@ -422,6 +428,7 @@ export default function Units() {
       : [];
   return (
     <section className="review-page">
+      <UnitsHubTabs />
       <header className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1>{label("Groups and regions", "ჯგუფები და რეგიონები")}</h1>
@@ -439,11 +446,7 @@ export default function Units() {
           <Button
             type="button"
             disabled={editing}
-            onClick={() => {
-              clear();
-              setParent(proposableUnits[0]);
-              setNotice("");
-            }}
+            onClick={() => startGroup(proposableUnits[0])}
           >
             {label("+ Create group", "+ ახალი ჯგუფის შექმნა")}
           </Button>
@@ -669,25 +672,64 @@ export default function Units() {
                                       {label("Create group here", "აქ ჯგუფის შექმნა")}
                                     </Button>
                                   )}
-                                  {node.canChange && node.status === "active" && (
+                                  {node.canChange && node.status === "archived" && (
                                     <Button
                                       size="sm"
                                       variant="ghost"
                                       disabled={editing}
                                       onClick={() => {
                                         clear();
-                                        setChange({ row: node, kind: "rename" });
-                                        setName(node.name);
+                                        setChange({ row: node, kind: "restore" });
                                         setNotice("");
                                       }}
                                     >
-                                      {kindLabel("rename")}
+                                      {kindLabel("restore")}
                                     </Button>
+                                  )}
+                                  {node.canChange && node.status === "active" && (
+                                    <>
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        disabled={editing}
+                                        onClick={() => {
+                                          clear();
+                                          setChange({ row: node, kind: "rename" });
+                                          setName(node.name);
+                                          setNotice("");
+                                        }}
+                                      >
+                                        {kindLabel("rename")}
+                                      </Button>
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        disabled={
+                                          editing ||
+                                          node.archiveBlockers.length > 0
+                                        }
+                                        onClick={() => {
+                                          clear();
+                                          setChange({ row: node, kind: "archive" });
+                                          setNotice("");
+                                        }}
+                                      >
+                                        {kindLabel("archive")}
+                                      </Button>
+                                    </>
                                   )}
                                   {node.canClassify && !!node.classify_types?.length && (
                                     <Button size="sm" variant="ghost" disabled={editing} onClick={() => classify(node)}>
                                       {kindLabel("territory")}
                                     </Button>
+                                  )}
+                                  {node.main_channel_id && (
+                                    <Link
+                                      to="/channels"
+                                      className="inline-flex items-center px-2.5 py-1.5 text-sm font-medium text-[var(--primary)] hover:underline"
+                                    >
+                                      {label("Main chat", "მთავარი ჩათი")}
+                                    </Link>
                                   )}
                                 </div>
                               </div>
@@ -935,14 +977,21 @@ export default function Units() {
                       )
                     )}
                     {!demo && (
-                      <Input
-                        label={label("Password confirmation", "პაროლის დადასტურება")}
-                        type="password"
-                        autoComplete="current-password"
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                      />
+                      <>
+                        <Input
+                          label={label("Password confirmation", "პაროლის დადასტურება")}
+                          type="password"
+                          autoComplete="current-password"
+                          required
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                        />
+                        <StepUpTotpField
+                          id="units-admission-totp"
+                          value={totpCode}
+                          onChange={setTotpCode}
+                        />
+                      </>
                     )}
                     <div className="review-toolbar">
                       <Button
@@ -1099,17 +1148,24 @@ export default function Units() {
                       </p>
                     )}
                     {!demo && (
-                      <Input
-                        label={label(
-                          "Password confirmation",
-                          "პაროლის დადასტურება",
-                        )}
-                        type="password"
-                        autoComplete="current-password"
-                        required
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                      />
+                      <>
+                        <Input
+                          label={label(
+                            "Password confirmation",
+                            "პაროლის დადასტურება",
+                          )}
+                          type="password"
+                          autoComplete="current-password"
+                          required
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                        />
+                        <StepUpTotpField
+                          id="units-form-totp"
+                          value={totpCode}
+                          onChange={setTotpCode}
+                        />
+                      </>
                     )}
                     {parent || change ? (
                       <>
@@ -1239,12 +1295,19 @@ export default function Units() {
                 )}
               </p>
               {!demo && (
-                <Input
-                  type="password"
-                  label={label("Password confirmation", "პაროლის დადასტურება")}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
+                <>
+                  <Input
+                    type="password"
+                    label={label("Password confirmation", "პაროლის დადასტურება")}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                  <StepUpTotpField
+                    id="units-retry-totp"
+                    value={totpCode}
+                    onChange={setTotpCode}
+                  />
+                </>
               )}
               <Button disabled={busy} onClick={() => void send(retry)}>
                 {label(

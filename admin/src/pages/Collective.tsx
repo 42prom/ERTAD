@@ -9,6 +9,7 @@ import {
 import { demoApi } from "../api/demo";
 import { downloadSafeCsv } from "../utils/safeCsv";
 import { useConsolePreferences } from "../components/useConsolePreferences";
+import { RequestsHubTabs } from "../components/ConsoleSectionTabs";
 import { useCollectiveWrite } from "../components/CollectiveWrite";
 import Card from "../components/ui/Card";
 import Button from "../components/ui/Button";
@@ -85,6 +86,7 @@ export default function Collective() {
     setRevision((v) => v + 1);
   };
   const { send, locked, feedback } = useCollectiveWrite(demo, refresh);
+  const [confirmWithdrawId, setConfirmWithdrawId] = useState("");
   const person = (id: string) =>
     people[id] ?? t("წევრი ", "Member ") + id.slice(0, 8);
   const label = (key: string) =>
@@ -258,6 +260,7 @@ export default function Collective() {
   }
   return (
     <section className="review-page space-y-6">
+      <RequestsHubTabs />
       <header className="page-header">
         <h1>{t("ადმინისტრაციული დამტკიცებები", "Administrative approvals")}</h1>
         <p>
@@ -544,7 +547,9 @@ export default function Collective() {
             </div>
           )}
           {detail.workId && (
-            <Link to="/tasks">{t("დავალებების ნახვა", "View tasks")}</Link>
+            <Link to="/tasks" state={{ workId: detail.workId, organizationId: org }}>
+              {t("დავალებების ნახვა", "View tasks")}
+            </Link>
           )}
           <h3 className="font-semibold mt-4">
             {t("შემფასებლების გადაწყვეტილებები", "Reviewer decisions")}
@@ -608,23 +613,42 @@ export default function Collective() {
               </fieldset>
             </form>
           )}
-          {detail.canWithdraw && (
-            <Button
-              variant="secondary"
-              disabled={locked}
-              onClick={() =>
-                void send({
-                  operation: "withdraw",
-                  organizationId: org,
-                  key: crypto.randomUUID(),
-                  id: detail.id,
-                  version: detail.version,
-                })
-              }
-            >
-              {t("მოთხოვნის გამოთხოვა", "Withdraw proposal")}
-            </Button>
-          )}
+          {detail.canWithdraw &&
+            (confirmWithdrawId === detail.id ? (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="danger"
+                  disabled={locked}
+                  onClick={() => {
+                    setConfirmWithdrawId("");
+                    void send({
+                      operation: "withdraw",
+                      organizationId: org,
+                      key: crypto.randomUUID(),
+                      id: detail.id,
+                      version: detail.version,
+                    });
+                  }}
+                >
+                  {t("გამოთხოვის დადასტურება", "Confirm withdraw")}
+                </Button>
+                <Button
+                  variant="secondary"
+                  disabled={locked}
+                  onClick={() => setConfirmWithdrawId("")}
+                >
+                  {t("გაუქმება", "Cancel")}
+                </Button>
+              </div>
+            ) : (
+              <Button
+                variant="secondary"
+                disabled={locked}
+                onClick={() => setConfirmWithdrawId(detail.id)}
+              >
+                {t("მოთხოვნის გამოთხოვა", "Withdraw proposal")}
+              </Button>
+            ))}
         </Card>
       ) : (
         <>

@@ -98,6 +98,16 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
   String? _myAssignmentStatus() {
     final list = (_work['assignments'] as List? ?? const []);
     if (list.isEmpty) return null;
+    final myMemberId = ref.read(shellSessionProvider).memberId;
+    if (myMemberId.isNotEmpty) {
+      for (final raw in list) {
+        if (raw is Map && raw['memberId']?.toString() == myMemberId) {
+          return raw['status']?.toString().toLowerCase();
+        }
+      }
+      return null;
+    }
+    if (_work['canManage'] == true) return null;
     final first = list.first;
     if (first is Map) return first['status']?.toString().toLowerCase();
     return null;
@@ -515,10 +525,14 @@ class _WorkDetailScreenState extends ConsumerState<WorkDetailScreen> {
                                 ),
                               ),
                             ],
-                            if ((_work['canManage'] == true ||
-                                    ref
+                            if (_work['canManage'] == true &&
+                                (!ref
                                         .watch(shellSessionProvider)
-                                        .isGroupManager) &&
+                                        .isLiveConnected ||
+                                    ref
+                                            .watch(shellSessionProvider)
+                                            .m4AssuranceLevel ==
+                                        'biometric_verified') &&
                                 workStatus == 'open') ...[
                               const SizedBox(height: 16),
                               _buildManagerReviewSection(context),

@@ -67,7 +67,7 @@ export default function CommandPalette({
             ? "დავალება"
             : u.kind === "event"
               ? "ღონისძიება"
-              : "პული"
+              : "კენჭისყრა"
           : u.kind,
         run: () => {
           navigate(u.route, {

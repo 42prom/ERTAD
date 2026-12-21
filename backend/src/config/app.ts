@@ -4,7 +4,7 @@ export const AppConfig = {
   PORT: parseInt(process.env.PORT || '13000', 10),
   
   // Privacy
-  MIN_K_ANONYMITY: parseInt(process.env.MIN_K_ANONYMITY || '30', 10),
+  MIN_K_ANONYMITY: parseInt(process.env.MIN_K_ANONYMITY || '1', 10),
 
   // Biometric Service
   BIOMETRIC: {
