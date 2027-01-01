@@ -145,8 +145,8 @@
     "test:account-security:browser": "tsx scripts/test-security-mail.ts --account-security --browser-only"
   },
   "devDependencies": {
-    "@aws-sdk/client-s3": "^3.1179.0",
-    "@playwright/test": "^1.65.1"
+    "@aws-sdk/client-s3": "^3.1198.0",
+    "@playwright/test": "^1.66.1"
   },
   "overrides": {
     "fast-xml-parser": "4.3.8",
